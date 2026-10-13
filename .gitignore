@@ -112,6 +112,6 @@ installer/*.exe
 # Other files
 # ==========================================
 
-GitHub.docx
+/GitHub.docx
 ~$*.docx
 ~$*.doc
