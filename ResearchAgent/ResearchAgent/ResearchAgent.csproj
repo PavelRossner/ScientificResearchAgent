@@ -26,6 +26,11 @@
 	</ItemGroup>
 
 
+	<ItemGroup>
+	  <Folder Include="Controllers\" />
+	</ItemGroup>
+
+
 	<!-- ============================================ -->
 	<!-- COPY REACT BUILD WHEN PUBLISHING             -->
 	<!-- ============================================ -->

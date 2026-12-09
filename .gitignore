@@ -115,3 +115,13 @@ installer/*.exe
 /GitHub.docx
 ~$*.docx
 ~$*.doc
+
+# ==========================================
+# ResearchAgent documentation and instructions
+# ==========================================
+
+Can in vitro tests replace toxicity testing in animals.docx
+Development.docx
+How paper selection and statuses work.docx
+Instructions-summary.png
+Instructions-summary_2.png

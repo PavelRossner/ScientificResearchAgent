@@ -1,6 +1,22 @@
 import { useState, useEffect } from "react";
-import { Document, Packer, Paragraph, HeadingLevel, TextRun, AlignmentType } from "docx";
+import { Document, Packer, Paragraph, HeadingLevel, TextRun, AlignmentType, ExternalHyperlink } from "docx";
 import ReactMarkdown from "react-markdown";
+
+// Shared typography for all DOCX exports so modules use the same base fonts and spacing.
+const DOCX_SHARED_STYLES = {
+    default: {
+        document: {
+            run: { font: "Arial", size: 22, color: "222222" },
+            paragraph: { spacing: { after: 120, line: 276 } }
+        }
+    },
+    paragraphStyles: [
+        { id: "Title", name: "Title", basedOn: "Normal", next: "Normal", run: { font: "Arial", size: 32, bold: true, color: "17365D" }, paragraph: { spacing: { before: 0, after: 240 } } },
+        { id: "Heading1", name: "Heading 1", basedOn: "Normal", next: "Normal", run: { font: "Arial", size: 28, bold: true, color: "17365D" }, paragraph: { spacing: { before: 300, after: 140 } } },
+        { id: "Heading2", name: "Heading 2", basedOn: "Normal", next: "Normal", run: { font: "Arial", size: 24, bold: true, color: "1F4E79" }, paragraph: { spacing: { before: 240, after: 120 } } },
+        { id: "Heading3", name: "Heading 3", basedOn: "Normal", next: "Normal", run: { font: "Arial", size: 22, bold: true, color: "1F4E79" }, paragraph: { spacing: { before: 180, after: 100 } } }
+    ]
+};
 
 function normalizeTitle(title) {
     return (title || "")
@@ -724,6 +740,139 @@ function getAllPapersIncludingManual(
 }
 
 
+function normalizeDoi(doi) {
+    return String(doi || "").trim().replace(/^https?:\/\/(dx\.)?doi\.org\//i, "").replace(/^doi:\s*/i, "");
+}
+
+function getWosReference(record, index) {
+    const authors = Array.isArray(record?.authors) ? record.authors.join(", ") : (record?.authors || "");
+    const parts = [];
+    if (authors) parts.push(authors);
+    if (record?.year) parts.push(`(${record.year})`);
+    if (record?.title) parts.push(record.title);
+    if (record?.journal) parts.push(record.journal);
+    let citation = `${index + 1}. ${parts.join(". ") || "Bibliographic details unavailable"}`;
+    if (record?.doi) citation += `. https://doi.org/${normalizeDoi(record.doi)}`;
+    else if (record?.url) citation += `. ${record.url}`;
+    return citation;
+}
+
+function linkifyWosCitations(markdown, records = []) {
+    // Convert numeric source markers such as [1] or [1, 3] to links to the
+    // corresponding reference entries. Do not rewrite existing Markdown links.
+    return String(markdown || "").replace(/(?<!\!)\[(\d+(?:\s*,\s*\d+)*)\](?!\()/g, (match, numbers) => {
+        const linked = numbers.split(",").map(value => {
+            const n = Number(value.trim());
+            if (!Number.isInteger(n) || n < 1 || n > records.length) return value.trim();
+            return `[${n}](#wos-reference-${n})`;
+        });
+        return linked.join(", ");
+    });
+}
+
+function getPdfBibliographicDetails(article) {
+    const summary = String(article?.summary || article?.analysis || "");
+    const filename = String(article?.filename || article?.name || "");
+    const field = (name) => {
+        const match = summary.match(new RegExp(`^\\s*(?:[-*]\\s*)?(?:\\*\\*)?${name}(?:\\*\\*)?\\s*:\\s*(.+?)\\s*$`, "im"));
+        return match ? match[1].trim().replace(/^\*+|\*+$/g, "") : "";
+    };
+    const first = (...values) => values.map(value => String(value || "").trim()).find(Boolean) || "";
+    const authors = first(article?.authors, field("Authors"), field("Author")).replace(/\s*;\s*/g, ", ");
+    const yearText = first(article?.year, field("Year"), summary.match(/\b(?:19|20)\d{2}\b/)?.[0]);
+    const year = yearText.match(/\b(?:19|20)\d{2}\b/)?.[0] || "";
+    const title = first(article?.title, field("Title"), field("Article title"));
+    const journal = first(article?.journal, field("Journal"), field("Source title"));
+    let doi = first(article?.doi, field("DOI"), summary.match(/\b10\.\d{4,9}\/[\-._;()/:A-Z0-9]+/i)?.[0]);
+    doi = doi.replace(/^https?:\/\/(?:dx\.)?doi\.org\//i, "").replace(/^doi:\s*/i, "").replace(/[\s.,;]+$/g, "");
+    const rawUrl = first(article?.url, field("URL"), field("Link"));
+    const url = doi ? `https://doi.org/${doi}` : (/^https?:\/\//i.test(rawUrl) ? rawUrl.replace(/[.,;]+$/, "") : "");
+
+    // Prefer a reference reconstructed from metadata; model-generated reference strings
+    // can omit the title and contain only a year and DOI.
+    const parts = [];
+    if (authors) parts.push(authors);
+    if (year) parts.push(`(${year})`);
+    if (title) parts.push(title);
+    if (journal) parts.push(journal);
+    const explicit = String(article?.reference || "").trim();
+    const reference = (title || authors || journal) ? parts.join(". ") : (explicit && explicit !== filename ? explicit : "");
+    return { authors, year, title, journal, doi, url, reference };
+}
+
+function cleanPdfReferenceText(value) {
+    return String(value || "")
+        .replace(/\[\s*Page\s+\d+\s*\]/gi, "")
+        .replace(/\s{2,}/g, " ")
+        .replace(/\s+([,.;:])/g, "$1")
+        .trim();
+}
+
+function getPdfReference(article, index) {
+    const filename = String(
+        article?.filename || article?.name || `Source PDF ${index + 1}`
+    );
+
+    const reference = cleanPdfReferenceText(article?.reference);
+    const title = cleanPdfReferenceText(article?.title);
+    const authors = cleanPdfReferenceText(article?.authors);
+    const journal = cleanPdfReferenceText(article?.journal);
+    const year = cleanPdfReferenceText(article?.year);
+    const doi = String(article?.doi || "")
+        .replace(/^https?:\/\/(?:dx\.)?doi\.org\//i, "")
+        .trim();
+
+    const parts = [];
+
+    if (authors) parts.push(`${authors}.`);
+    if (year) parts.push(`(${year}).`);
+    if (title) parts.push(`${title}.`);
+    if (journal) parts.push(`${journal}.`);
+
+    const base = parts.length
+        ? parts.join(" ")
+        : reference || filename;
+
+    return `${index + 1}. ${base}${doi ? ` https://doi.org/${doi}` : ""}`;
+}
+
+function linkifyPdfCitations(markdown, articles = []) {
+    let text = String(markdown || "");
+    const normalize = value => String(value || "").toLowerCase().replace(/[“”‘’\"']/g, "").replace(/[^a-z0-9]+/g, "");
+    const indexed = articles.map((article, index) => ({
+        filename: String(article?.filename || article?.name || "").trim(),
+        normalized: normalize(article?.filename || article?.name || ""),
+        index: index + 1
+    })).filter(item => item.filename).sort((a, b) => b.filename.length - a.filename.length);
+
+    // Link complete filename citations, including quoted filenames and page ranges.
+    text = text.replace(/\[([^\]\n]*?\.pdf[^\]\n]*?)\]/gi, (whole, inner) => {
+        const cleaned = String(inner).replace(/^[\s\"“”'‘’]+|[\s\"“”'‘’]+$/g, "");
+        const normalizedCitation = normalize(cleaned);
+        const item = indexed.find(candidate => normalizedCitation.includes(candidate.normalized));
+        if (!item) return whole;
+        return `[${cleaned.replace(/[\[\]]/g, "").trim()}](#pdf-reference-${item.index})`;
+    });
+
+    // Also support numeric source markers such as [1] and [1, 2].
+    text = text.replace(/(?<![!])\[(\d+(?:\s*,\s*\d+)*)\](?!\()/g, (_match, numbers) =>
+        numbers.split(",").map(value => {
+            const n = Number(value.trim());
+            return Number.isInteger(n) && n >= 1 && n <= articles.length
+                ? `[${n}](#pdf-reference-${n})`
+                : value.trim();
+        }).join(", ")
+    );
+    return text;
+}
+
+function getWosReferenceUrl(record) {
+    const doi = normalizeDoi(record?.doi);
+    if (doi) return `https://doi.org/${doi}`;
+    const url = String(record?.url || "").trim();
+    return /^https?:\/\//i.test(url) ? url : "";
+}
+
 function App() {
 
     const [openAiApiKey, setOpenAiApiKey] = useState("");
@@ -787,6 +936,24 @@ function App() {
     const [historyExpanded, setHistoryExpanded] = useState(false);
     const [showScrollToTop, setShowScrollToTop] = useState(false);
     const [showHelp, setShowHelp] = useState(false);
+    const [pdfReviewQuestion, setPdfReviewQuestion] = useState("");
+    const [pdfReviewFiles, setPdfReviewFiles] = useState([]);
+    const [pdfReviewLoading, setPdfReviewLoading] = useState(false);
+    const [pdfReviewError, setPdfReviewError] = useState("");
+    const [pdfReviewResult, setPdfReviewResult] = useState(null);
+    const [pdfReviewProgress, setPdfReviewProgress] = useState(null);
+    const [pdfReviewAbortController, setPdfReviewAbortController] = useState(null);
+    const [wosQuestion, setWosQuestion] = useState("");
+    const [wosExportFile, setWosExportFile] = useState(null);
+    const [wosLoading, setWosLoading] = useState(false);
+    const [wosError, setWosError] = useState("");
+    const [wosResult, setWosResult] = useState(null);
+    const [wosLoginUrl, setWosLoginUrl] = useState(() => {
+        try { return localStorage.getItem("research-agent-wos-login-url") || ""; }
+        catch { return ""; }
+    });
+    const [wosProgress, setWosProgress] = useState(0);
+    const [wosProgressMessage, setWosProgressMessage] = useState("");
 
 
     useEffect(() => {
@@ -3565,6 +3732,36 @@ function App() {
                 return;
             }
 
+            // ==========================================
+            // LOAD LOCAL PDF / WEB OF SCIENCE REVIEW
+            // ==========================================
+            if (["pdf-literature-review", "wos-literature-review"].includes(analysis.recordType)) {
+                const response = await fetch(`/api/Research/history/${analysis.id}`);
+                if (!response.ok) throw new Error("Could not load the literature review.");
+                const loadedReview = await response.json();
+                const storedQuestion = analysis.question || loadedReview.question || "";
+                setQuestion(storedQuestion);
+                setResult(null);
+                setResearchSummary(null);
+                setGrantProposal(null);
+                setCurrentAnalysisId(analysis.id);
+                setLoading(false);
+                setCurrentJobId(null);
+                if (analysis.recordType === "pdf-literature-review") {
+                    setAnalysisMode("pdf");
+                    setPdfReviewQuestion(storedQuestion);
+                    setPdfReviewResult(loadedReview);
+                    setWosResult(null);
+                } else {
+                    setAnalysisMode("wos");
+                    setWosQuestion(storedQuestion);
+                    setWosResult(loadedReview);
+                    setPdfReviewResult(null);
+                }
+                setHistoryExpanded(false);
+                return;
+            }
+
             const response =
                 await fetch(
                     `/api/Research/history/${analysis.id}`
@@ -4186,6 +4383,12 @@ function App() {
 
             case "writing":
                 return "Scientific Writing";
+
+            case "pdf-literature-review":
+                return "Local PDF Literature Review";
+
+            case "wos-literature-review":
+                return "Web of Science Literature Review";
 
             case "grant":
                 return "Grant Proposal";
@@ -5233,6 +5436,7 @@ Before submitting or publishing AI-assisted material:
 
         const doc =
             new Document({
+                styles: DOCX_SHARED_STYLES,
                 sections: [
                     {
                         properties: {},
@@ -5604,6 +5808,7 @@ Before submitting or publishing AI-assisted material:
         // --------------------------------------------------
 
         const doc = new Document({
+            styles: DOCX_SHARED_STYLES,
             sections: [
                 {
                     properties: {},
@@ -5914,6 +6119,7 @@ Before submitting or publishing AI-assisted material:
         // =====================================================
         const doc =
             new Document({
+                styles: DOCX_SHARED_STYLES,
                 sections: [
                     {
                         properties: {},
@@ -6289,6 +6495,7 @@ Before submitting or publishing AI-assisted material:
         // =====================================================
         const doc =
             new Document({
+                styles: DOCX_SHARED_STYLES,
                 sections: [
                     {
                         properties: {},
@@ -7381,6 +7588,274 @@ ${referencesText}
     const reviewSelectionSummary =
         getReviewSelectionSummary(result);
 
+    function getApiErrorMessage(payload, fallback) {
+        if (typeof payload === "string" && payload.trim()) return payload;
+        if (payload && typeof payload === "object") {
+            const detail = payload.detail ?? payload.message ?? payload.title ?? payload.error;
+            if (typeof detail === "string" && detail.trim()) return detail;
+            if (detail && typeof detail === "object") return JSON.stringify(detail);
+            try { return JSON.stringify(payload); } catch { /* use fallback */ }
+        }
+        return fallback;
+    }
+
+    async function stopPdfLiteratureReview() {
+        if (pdfReviewAbortController) pdfReviewAbortController.abort();
+    }
+
+    async function runPdfLiteratureReview() {
+        if (!pdfReviewQuestion.trim() || pdfReviewFiles.length === 0) {
+            setPdfReviewError("Enter a research question and select at least one PDF.");
+            return;
+        }
+        const controller = new AbortController();
+        setPdfReviewAbortController(controller);
+        setPdfReviewLoading(true);
+        setPdfReviewError("");
+        setPdfReviewResult(null);
+        setPdfReviewProgress({ message: "Preparing PDF batches…", percent: 0, current: 0, total: 0 });
+        try {
+            // Keep each request comfortably below browser/server request limits.
+            const batches = [];
+            let batch = [], batchBytes = 0;
+            for (const file of pdfReviewFiles) {
+                if (file.size > 25 * 1024 * 1024) {
+                    throw new Error(`${file.name} exceeds the 25 MB per-file limit.`);
+                }
+                if (batch.length && (batch.length >= 10 || batchBytes + file.size > 80 * 1024 * 1024)) {
+                    batches.push(batch); batch = []; batchBytes = 0;
+                }
+                batch.push(file); batchBytes += file.size;
+            }
+            if (batch.length) batches.push(batch);
+            const batchResults = [];
+            const allArticles = [];
+            for (let i = 0; i < batches.length; i++) {
+                if (controller.signal.aborted) throw new DOMException("Analysis stopped by user.", "AbortError");
+                setPdfReviewProgress({
+                    message: `Analyzing batch ${i + 1} of ${batches.length} (${batches[i].length} PDFs)…`,
+                    percent: Math.round((i / (batches.length + 1)) * 90), current: i + 1, total: batches.length
+                });
+                const form = new FormData();
+                form.append("question", pdfReviewQuestion.trim());
+                batches[i].forEach(file => form.append("files", file, file.name));
+                const response = await fetch("/api/Research/pdf-literature-review", {
+                    method: "POST", body: form, signal: controller.signal
+                });
+                const responseText = await response.text();
+                let payload;
+                try { payload = responseText ? JSON.parse(responseText) : {}; }
+                catch { payload = { detail: responseText }; }
+                if (!response.ok) throw new Error(getApiErrorMessage(payload, `PDF batch ${i + 1} failed (${response.status}).`));
+                batchResults.push(payload);
+                allArticles.push(...(Array.isArray(payload.articles) ? payload.articles : []));
+            }
+            if (controller.signal.aborted) throw new DOMException("Analysis stopped by user.", "AbortError");
+            setPdfReviewProgress({ message: "Synthesizing findings across all batches…", percent: 94, current: batches.length, total: batches.length });
+            const synthesisResponse = await fetch("/api/Research/pdf-literature-review/synthesize", {
+                method: "POST",
+                headers: { "Content-Type": "application/json" },
+                signal: controller.signal,
+                body: JSON.stringify({
+                    question: pdfReviewQuestion.trim(),
+                    batches: batchResults.map((item, index) => ({ batch: index + 1, overview: item.overview || "", articles: item.articles || [] })),
+                    articles: allArticles
+                })
+            });
+            const synthesisText = await synthesisResponse.text();
+            let finalPayload;
+            try { finalPayload = synthesisText ? JSON.parse(synthesisText) : {}; }
+            catch { finalPayload = { detail: synthesisText }; }
+            if (!synthesisResponse.ok) throw new Error(getApiErrorMessage(finalPayload, `Cross-batch synthesis failed (${synthesisResponse.status}).`));
+            const finalResult = {
+                ...finalPayload,
+                question: pdfReviewQuestion.trim(),
+                articles: allArticles,
+                sourceType: "full_text_pdf",
+                batchesProcessed: batches.length
+            };
+            setPdfReviewProgress({ message: "Review complete.", percent: 100, current: batches.length, total: batches.length });
+            setPdfReviewResult(finalResult);
+            try {
+                await saveLiteratureReviewHistory("pdf-literature-review", pdfReviewQuestion.trim(), finalResult);
+            } catch (historyError) {
+                setPdfReviewError(`Review completed, but saving to history failed: ${historyError.message}`);
+            }
+        } catch (error) {
+            if (error?.name === "AbortError") {
+                setPdfReviewProgress(previous => ({ ...(previous || {}), message: "Analysis stopped.", stopped: true }));
+                setPdfReviewError("PDF literature review was stopped. Results from completed batches were not combined or saved.");
+            } else {
+                console.error("PDF literature review error:", error);
+                setPdfReviewError(getApiErrorMessage(error?.message, "PDF literature review failed."));
+            }
+        } finally {
+            setPdfReviewLoading(false);
+            setPdfReviewAbortController(null);
+        }
+    }
+
+    function openWosInstitutionalLogin() {
+        const candidate = wosLoginUrl.trim();
+        if (!candidate) {
+            setWosError("Enter your institution's Web of Science login URL first.");
+            return;
+        }
+        let parsed;
+        try { parsed = new URL(candidate); }
+        catch { setWosError("Enter a valid login URL beginning with https://"); return; }
+        if (parsed.protocol !== "https:") {
+            setWosError("For security, the institutional login URL must use HTTPS.");
+            return;
+        }
+        try { localStorage.setItem("research-agent-wos-login-url", parsed.href); } catch { /* Storage may be disabled. */ }
+        window.open(parsed.href, "_blank", "noopener,noreferrer");
+        setWosError("");
+    }
+
+    async function runWosImportReview() {
+        if (!wosQuestion.trim() || !wosExportFile) {
+            setWosError("Enter a research question and select a Web of Science export file.");
+            return;
+        }
+        setWosLoading(true);
+        setWosProgress(0);
+        setWosProgressMessage("Uploading export file…");
+        setWosError("");
+        setWosResult(null);
+        try {
+            const form = new FormData();
+            form.append("question", wosQuestion.trim());
+            form.append("file", wosExportFile, wosExportFile.name);
+            // XMLHttpRequest provides real upload progress. The API currently does not
+            // expose analysis-stage progress, so we show an indeterminate analysis stage
+            // rather than inventing a percentage for work happening on the server.
+            const payload = await new Promise((resolve, reject) => {
+                const xhr = new XMLHttpRequest();
+                xhr.open("POST", "/api/research/wos/import-review");
+                xhr.upload.onprogress = event => {
+                    if (event.lengthComputable) setWosProgress(Math.min(100, Math.round(event.loaded / event.total * 100)));
+                };
+                xhr.upload.onload = () => setWosProgressMessage("Upload complete. Analyzing records…");
+                xhr.onerror = () => reject(new Error("Network error while uploading the Web of Science export."));
+                xhr.onabort = () => reject(new Error("Web of Science import was cancelled."));
+                xhr.onload = () => {
+                    let data = {};
+                    try { data = xhr.responseText ? JSON.parse(xhr.responseText) : {}; }
+                    catch { data = { detail: xhr.responseText }; }
+                    if (xhr.status < 200 || xhr.status >= 300) reject(new Error(data.detail || data.title || data.error || "Web of Science export analysis failed."));
+                    else resolve(data);
+                };
+                xhr.send(form);
+            });
+            setWosProgress(100);
+            setWosProgressMessage("Analysis complete.");
+            setWosResult(payload);
+            try {
+                await saveLiteratureReviewHistory("wos-literature-review", wosQuestion.trim(), payload);
+            } catch (historyError) {
+                setWosError(`Review completed, but saving to history failed: ${historyError.message}`);
+            }
+        } catch (error) {
+            setWosError(typeof error.message === "string" ? error.message : "Web of Science export analysis failed.");
+        } finally {
+            setWosLoading(false);
+        }
+    }
+
+    async function downloadOverviewDocx(filename, markdown, title, metadata = [], references = []) {
+        const lines = String(markdown || "").replace(/\r/g, "").split("\n");
+        const children = [new Paragraph({ text: title || "Literature Review", heading: HeadingLevel.TITLE })];
+        for (const item of metadata.filter(Boolean)) children.push(new Paragraph({ text: String(item), spacing: { after: 120 } }));
+        if (metadata.some(Boolean)) children.push(new Paragraph({ text: "" }));
+        for (const rawLine of lines) {
+            const line = rawLine.trim();
+            if (!line) { children.push(new Paragraph({ text: "" })); continue; }
+            const clean = line.replace(/\*\*(.*?)\*\*/g, "$1").replace(/\*(.*?)\*/g, "$1").replace(/`([^`]+)`/g, "$1");
+            const heading = clean.match(/^(#{1,6})\s+(.+)$/);
+            if (heading) {
+                const level = Math.min(heading[1].length, 3);
+                const headingLevel = level === 1 ? HeadingLevel.HEADING_1 : level === 2 ? HeadingLevel.HEADING_2 : HeadingLevel.HEADING_3;
+                children.push(new Paragraph({ text: heading[2], heading: headingLevel, spacing: { before: 200, after: 100 } }));
+            } else if (/^[-*+]\s+/.test(clean)) {
+                children.push(new Paragraph({ text: `• ${clean.replace(/^[-*+]\s+/, "")}`, spacing: { after: 80 } }));
+            } else if (/^\d+[.)]\s+/.test(clean)) {
+                children.push(new Paragraph({ text: clean, spacing: { after: 80 } }));
+            } else {
+                const runs = [];
+                const citationPattern = /\[(\d+(?:\s*,\s*\d+)*)\]/g;
+                let lastIndex = 0;
+                let match;
+                while ((match = citationPattern.exec(clean)) !== null) {
+                    if (match.index > lastIndex) runs.push(new TextRun(clean.slice(lastIndex, match.index)));
+                    const citationNumbers = match[1].split(",").map(x => Number(x.trim())).filter(n => Number.isInteger(n) && n > 0 && n <= references.length);
+                    if (citationNumbers.length) {
+                        citationNumbers.forEach((number, index) => {
+                            if (index) runs.push(new TextRun(", "));
+                            const url = getWosReferenceUrl(references[number - 1]);
+                            const citationRun = new TextRun({ text: `[${number}]`, style: "Hyperlink" });
+                            runs.push(url ? new ExternalHyperlink({ link: url, children: [citationRun] }) : new TextRun(`[${number}]`));
+                        });
+                    } else {
+                        runs.push(new TextRun(match[0]));
+                    }
+                    lastIndex = citationPattern.lastIndex;
+                }
+                if (lastIndex < clean.length) runs.push(new TextRun(clean.slice(lastIndex)));
+                children.push(new Paragraph({ children: runs.length ? runs : [new TextRun(clean)], spacing: { after: 120 } }));
+            }
+        }
+        if (references.length) {
+            children.push(new Paragraph({ text: "References", heading: HeadingLevel.HEADING_1, spacing: { before: 300, after: 140 } }));
+            references.forEach((record, index) => {
+                const isPdfSource = record?.sourceKind === "pdf" || Boolean(record?.filename);
+                const referenceText = isPdfSource
+                    ? getPdfReference(record, index).replace(/^\d+\.\s*/, "")
+                    : getWosReference(record, index).replace(/^\d+\.\s*/, "");
+                const url = getWosReferenceUrl(record);
+                const doiOrUrl = record?.doi ? `https://doi.org/${normalizeDoi(record.doi)}` : (record?.url || "");
+                const lineRuns = [new TextRun(`${index + 1}. ${referenceText}`)];
+                if (url && doiOrUrl && !referenceText.includes(doiOrUrl)) {
+                    lineRuns.push(new TextRun(" "));
+                    lineRuns.push(new ExternalHyperlink({ link: url, children: [new TextRun({ text: doiOrUrl, style: "Hyperlink" })] }));
+                }
+                children.push(new Paragraph({ children: lineRuns, spacing: { after: 100 } }));
+            });
+        }
+        const doc = new Document({ styles: DOCX_SHARED_STYLES, sections: [{ properties: {}, children }] });
+        const blob = await Packer.toBlob(doc);
+        // Delay revocation so browsers finish reading the generated ZIP/OOXML blob.
+        const url = URL.createObjectURL(blob);
+        const anchor = document.createElement("a");
+        anchor.href = url;
+        anchor.download = filename;
+        document.body.appendChild(anchor);
+        anchor.click();
+        anchor.remove();
+        window.setTimeout(() => URL.revokeObjectURL(url), 10000);
+    }
+
+    async function saveLiteratureReviewHistory(recordType, question, result) {
+        const response = await fetch("/api/research/literature-review/history", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ recordType, question, result })
+        });
+        if (!response.ok) {
+            const responseText = await response.text().catch(() => "");
+            let message = responseText;
+            try {
+                const body = responseText ? JSON.parse(responseText) : null;
+                message = body?.detail || body?.error || body?.message || body?.title || responseText;
+            } catch { /* response is plain text */ }
+            throw new Error(typeof message === "string" && message.trim()
+                ? message
+                : `The review was generated, but could not be saved to history (HTTP ${response.status}).`);
+        }
+        await loadAnalysisHistory();
+        return response.json();
+    }
+
     const displayedAnalysisHistory = analysisHistory
         .filter(analysis =>
             !showFavoritesOnly ||
@@ -7436,7 +7911,6 @@ ${referencesText}
                             Developed by Pavel Rossner, 2026
                         </p>
                     </header>
-
                     {/* ========================================= */}
                     {/* OPENAI SETTINGS */}
                     {/* ========================================= */}
@@ -7609,6 +8083,14 @@ ${referencesText}
                                     Scientific writing
                                 </option>
 
+                                <option value="pdf">
+                                    Local PDF Literature Review
+                                </option>
+
+                                <option value="wos">
+                                    Web of Science Literature Review
+                                </option>
+
                                 <option value="grant">
                                     Grant proposal
                                 </option>
@@ -7619,21 +8101,21 @@ ${referencesText}
                                 {analysisMode === "evidence" && (
                                     <>
                                         Evaluates evidence for a hypothesis or research question
-                                        using a configurable literature search.
+                                        using a configurable literature search in PubMed and/or Zotero.
                                     </>
                                 )}
 
                                 {analysisMode === "summary" && (
                                     <>
                                         Synthesizes the current state of knowledge from a given research topic
-                                        using a configurable literature search.
+                                        using a configurable literature search in PubMed and/or Zotero.
                                     </>
                                 )}
 
                                 {analysisMode === "writing" && (
                                     <>
                                         Generates a structured scientific text from a specified
-                                        research topic using provided fulltext papers.
+                                        research topic using provided fulltext papers stored in Zotero.
                                     </>
                                 )}
 
@@ -7641,6 +8123,18 @@ ${referencesText}
                                     <>
                                         Develops a structured research grant proposal from a central
                                         hypothesis and supporting scientific material.
+                                    </>
+                                )}
+
+                                {analysisMode === "pdf" && (
+                                    <>
+                                        Reviews locally selected PDF articles and synthesizes their findings into a literature overview. Zotero not required.
+                                    </>
+                                )}
+
+                                {analysisMode === "wos" && (
+                                    <>
+                                        Imports Web of Science export records and generates an abstract-based literature overview.
                                     </>
                                 )}
                             </div>
@@ -7756,7 +8250,13 @@ ${referencesText}
                                                     <h3>
                                                         {analysis.isReanalysis
                                                             ? "Re-analysis"
-                                                            : "Analysis"}
+                                                            : analysis.recordType === "pdf-literature-review" || analysis.analysisMode === "pdf" || analysis.analysisMode === "pdf-literature-review"
+                                                                ? "Local PDF Literature Review"
+                                                                : analysis.recordType === "wos-literature-review" || analysis.analysisMode === "wos" || analysis.analysisMode === "wos-literature-review"
+                                                                    ? "Web of Science Literature Review"
+                                                                    : getAnalysisTypeLabel(analysis) === "Unknown"
+                                                                        ? "Analysis"
+                                                                        : getAnalysisTypeLabel(analysis)}
                                                     </h3>
 
                                                     <p className="history-question">
@@ -7864,7 +8364,7 @@ ${referencesText}
                         </section>
 
                         {/* RESEARCH QUESTION */}
-                        {analysisMode !== "grant" && (<section className="research-card">
+                        {!["grant", "pdf", "wos"].includes(analysisMode) && (<section className="research-card">
                             <div className="section-header research-question-header">
                                 <div className="section-heading">
 
@@ -7882,15 +8382,15 @@ ${referencesText}
                                             }}
                                         >
                                             {analysisMode === "evidence" &&
-                                                "Research question"
+                                                "Evidence assessment"
                                             }
 
                                             {analysisMode === "summary" &&
-                                                "Research topic"
+                                                "Literature summary"
                                             }
 
                                             {analysisMode === "writing" &&
-                                                "Research topic"
+                                                "Scientific writing"
                                             }
                                         </h2>
 
@@ -8004,7 +8504,7 @@ ${referencesText}
                                                 )
                                             }
                                             placeholder={
-                                                "Enter the papers to include, one paper per line..."
+                                                "Enter the papers to include, one reference per line, copied from Zotero..."
                                             }
                                             rows="6"
                                         />
@@ -8525,7 +9025,122 @@ ${referencesText}
                                 </section>
                             )}
 
-                        {/* =========================================================
+                        <style>{`
+                            .task-module-card { margin-bottom: 24px; }
+                            .task-module-title { margin: 0 0 14px !important; padding: 0 !important; border: 0 !important; color: #183b63; font-size: 22px; line-height: 1.35; font-weight: 600; }
+                            .task-module-card > p { margin: 0 0 16px; color: #334155; line-height: 1.55; }
+                            .task-field-label { display: block; margin: 0 0 7px; color: #183b63; font-size: 14px; font-weight: 600; }
+                            .task-field-control { display: block; width: 100%; box-sizing: border-box; min-width: 0; padding: 11px 13px; border: 1px solid #cbd5e1; border-radius: 8px; background: #fff; color: #0f172a; font: inherit; line-height: 1.45; }
+                            .task-field-control:focus { outline: none; border-color: #2563eb; box-shadow: 0 0 0 3px rgba(37,99,235,.13); }
+                            textarea.task-field-control { min-height: 80px; resize: vertical; margin-bottom: 17px; }
+                            .task-file-panel, .task-subpanel { padding: 16px; border: 1px solid #d7e1ef; border-radius: 9px; background: #f8fafc; }
+                            .task-file-panel { display: grid; gap: 16px; margin: 0 0 18px; }
+                            .task-file-field { min-width: 0; }
+                            .task-file-input { display: block; width: 100%; box-sizing: border-box; padding: 9px 10px; border: 1px solid #cbd5e1; border-radius: 7px; background: white; color: #334155; }
+                            .task-file-input::file-selector-button { margin-right: 10px; padding: 7px 12px; border: 1px solid #cbd5e1; border-radius: 6px; background: #e8eef7; color: #183b63; font: inherit; font-weight: 600; cursor: pointer; }
+                            .task-subpanel { margin-bottom: 18px; }
+                            .task-subpanel h3 { margin: 0 0 7px; color: #183b63; font-size: 16px; }
+                            .task-subpanel p { margin: 0 0 12px; color: #475569; font-size: 13px; line-height: 1.5; }
+                            .task-login-row { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+                            .task-login-row .task-field-control { flex: 1 1 360px; }
+                            .task-login-row button { white-space: nowrap; }
+                            .task-export-label { margin-top: 2px; }
+                            .task-upload-panel { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; padding: 11px; border: 1px solid #cbd8ea; border-radius: 8px; background: #f8fafc; margin-bottom: 10px; }
+                            .task-browse-button { display: inline-block; cursor: pointer; padding: 8px 14px; border-radius: 7px; background: #e8eef7; color: #183b63; border: 1px solid #cbd5e1; font-weight: 600; margin: 0; }
+                            .task-browse-button:hover { background: #dce7f6; }
+                            .task-browse-button.is-disabled { cursor: not-allowed; opacity: .6; }
+                            @media (max-width: 640px) { .task-module-card { padding: 20px !important; } .task-login-row button { width: 100%; } }
+                        `}</style>
+
+                        {/* Additional research task forms */}
+                        {analysisMode === "pdf" && (
+                            <section className="research-card research-form task-module-card">
+                                <h2 className="task-module-title">Local PDF Literature Review</h2>
+                                <p>Select a folder of research articles or choose individual PDF files. The application extracts available text, summarizes each article, and synthesizes a literature overview. Scanned/image-only PDFs require OCR.</p>
+                                <label className="task-field-label" htmlFor="pdf-review-question">Research question or topic</label>
+                                <textarea className="task-field-control" id="pdf-review-question" rows={3} value={pdfReviewQuestion} onChange={e => setPdfReviewQuestion(e.target.value)} placeholder="e.g. What are the immunological effects of chronic exposure to air pollutants?" />
+                                <div className="task-file-panel">
+                                    <div className="task-file-field">
+                                        <label className="task-field-label" htmlFor="pdf-review-folder">Select a folder containing PDFs</label>
+                                        <input className="task-file-input" id="pdf-review-folder" type="file" accept="application/pdf,.pdf" multiple webkitdirectory="" disabled={pdfReviewLoading} onChange={e => setPdfReviewFiles(Array.from(e.target.files || []).filter(f => f.name.toLowerCase().endsWith(".pdf")))} />
+                                    </div>
+                                    <div className="task-file-field">
+                                        <label className="task-field-label" htmlFor="pdf-review-files">Or select individual PDF files</label>
+                                        <input className="task-file-input" id="pdf-review-files" aria-label="Select individual PDF files" type="file" accept="application/pdf,.pdf" multiple disabled={pdfReviewLoading} onChange={e => setPdfReviewFiles(Array.from(e.target.files || []))} />
+                                    </div>
+                                </div>
+                                <p>{pdfReviewFiles.length} PDF file(s) selected{pdfReviewFiles.length ? `: ${pdfReviewFiles.slice(0, 5).map(f => f.name).join(", ")}${pdfReviewFiles.length > 5 ? " …" : ""}` : "."}</p>
+                                <div style={{ display: "flex", gap: 12, alignItems: "center", flexWrap: "wrap", marginTop: 18 }}>
+                                    <button type="button" onClick={runPdfLiteratureReview} disabled={pdfReviewLoading}>{pdfReviewLoading ? "Analyzing PDFs…" : "Generate literature overview"}</button>
+                                    {pdfReviewLoading && <button type="button" onClick={stopPdfLiteratureReview} style={{ background: "#b91c1c", color: "white", border: "none", borderRadius: 6, padding: "10px 16px", cursor: "pointer" }}>Stop analysis</button>}
+                                </div>
+                                {pdfReviewLoading && pdfReviewProgress && <div aria-live="polite" style={{ marginTop: 14 }}><p style={{ marginBottom: 8 }}>{pdfReviewProgress.message}</p><progress value={pdfReviewProgress.percent || 0} max="100" style={{ width: "100%", height: 12 }} /> <small>{pdfReviewProgress.percent || 0}%</small></div>}
+                                {pdfReviewError && <p className="error" role="alert">{pdfReviewError}</p>}
+                                {pdfReviewResult && <div className="results" style={{ marginTop: 24 }}>
+                                    <h3>Literature overview</h3>
+                                    <ReactMarkdown>{linkifyPdfCitations(pdfReviewResult.overview || "No overview was returned.", pdfReviewResult.articles || [])}</ReactMarkdown>
+                                    {pdfReviewResult.articles?.length > 0 && <>
+                                        <h3 id="pdf-references" style={{ marginTop: 28, marginBottom: 14 }}>References</h3>
+                                        <ol style={{ paddingLeft: 28, margin: 0 }}>
+                                            {pdfReviewResult.articles.map((a, i) => {
+                                                const details = getPdfBibliographicDetails(a);
+                                                const filename = a.filename || `Source PDF ${i + 1}`;
+                                                const fullReference = details.reference || filename;
+                                                return <li id={`pdf-reference-${i + 1}`} key={`${filename}-${i}`} style={{ scrollMarginTop: 24, marginBottom: 14, padding: "12px 14px", border: "1px solid #dbe3ee", borderRadius: 8, background: "#f8fafc", lineHeight: 1.5 }}>
+                                                    <div style={{ color: "#172033", fontWeight: 500 }}>{fullReference}</div>
+                                                    {details.url && <div style={{ marginTop: 5 }}><a href={details.url} target="_blank" rel="noopener noreferrer" style={{ color: "#075fc7", textDecoration: "underline", overflowWrap: "anywhere" }}>{details.doi ? `https://doi.org/${details.doi}` : details.url}</a></div>}
+                                                    <div style={{ color: "#536277", fontSize: 13, marginTop: 6, overflowWrap: "anywhere" }}><span style={{ fontWeight: 600 }}>Source PDF:</span> {filename}{a.pages ? ` (${a.pages} pages)` : ""}</div>
+                                                    {a.warning ? <div style={{ color: "#92400e", fontSize: 13, marginTop: 4 }}>{a.warning}</div> : null}
+                                                </li>;
+                                            })}
+                                        </ol>
+                                    </>}
+                                    <button type="button" onClick={() => downloadOverviewDocx(`pdf-literature-overview-${new Date().toISOString().slice(0, 10)}.docx`, pdfReviewResult.overview, "Local PDF Literature Review", [`Research question: ${pdfReviewQuestion.trim()}`, `PDF files processed: ${pdfReviewResult.articles?.length ?? 0}`], (pdfReviewResult.articles || []).map((article, index) => ({ ...article, sourceKind: "pdf", referenceNumber: index + 1 })))}>Export overview to Word (.docx)</button>
+                                </div>}
+                            </section>
+                        )}
+
+                        {analysisMode === "wos" && (
+                            <section className="research-card research-form task-module-card">
+                                <h2 className="task-module-title">Web of Science Literature Review</h2>
+                                <div style={{ marginBottom: 20, padding: 16, border: "1px solid #d7dee8", borderRadius: 10, background: "#f8fafc" }}>
+                                    <h3 style={{ margin: "0 0 8px" }}>Institutional Web of Science access</h3>
+                                    <p style={{ margin: "0 0 12px", color: "#475569" }}>Enter your institution's login/proxy URL. It is saved in this browser for convenience; your password is never requested or stored by Research Agent.</p>
+                                    <label htmlFor="wos-login-url" style={{ display: "block", marginBottom: 6, fontWeight: 600 }}>Institutional login URL</label>
+                                    <div style={{ display: "flex", gap: 10, flexWrap: "wrap" }}>
+                                        <input id="wos-login-url" type="url" value={wosLoginUrl} onChange={e => setWosLoginUrl(e.target.value)} placeholder="https://your-institution-proxy.example/login…" style={{ flex: "1 1 360px", minWidth: 0, boxSizing: "border-box", padding: "10px 12px", border: "1px solid #cbd5e1", borderRadius: 7, background: "white" }} />
+                                        <button type="button" onClick={openWosInstitutionalLogin} style={{ whiteSpace: "nowrap" }}>Save and open login</button>
+                                    </div>
+                                </div>
+                                <label htmlFor="wos-question">Research question or topic</label>
+                                <textarea id="wos-question" rows={3} value={wosQuestion} onChange={e => setWosQuestion(e.target.value)} placeholder="Enter the question you want the Web of Science records to address" />
+                                <label htmlFor="wos-export-file" style={{ display: "block", marginTop: 16, marginBottom: 8 }}>Import Web of Science export (RIS, CSV, TXT or TSV)</label>
+                                <div className="task-upload-panel">
+                                    <input id="wos-export-file" type="file" accept=".ris,.csv,.txt,.tsv" disabled={wosLoading} onChange={e => setWosExportFile(e.target.files?.[0] || null)} style={{ position: "absolute", width: 1, height: 1, opacity: 0, overflow: "hidden", clip: "rect(0,0,0,0)" }} />
+                                    <label htmlFor="wos-export-file" className={`task-browse-button${wosLoading ? " is-disabled" : ""}`}>Browse files</label>
+                                    <span style={{ color: wosExportFile ? "#0f172a" : "#64748b", overflowWrap: "anywhere" }}>{wosExportFile ? `${wosExportFile.name} (${(wosExportFile.size / 1024).toFixed(1)} KB)` : "No file selected"}</span>
+                                </div>
+                                <p>Export records from the Web of Science website, ideally including full record and abstract fields.</p>
+                                <button type="button" onClick={runWosImportReview} disabled={wosLoading}>{wosLoading ? "Analyzing export…" : "Generate abstract-based overview"}</button>
+                                {wosLoading && <div aria-live="polite" style={{ marginTop: 16, padding: 12, border: "1px solid #dbeafe", borderRadius: 8, background: "#eff6ff" }}>
+                                    <div style={{ display: "flex", justifyContent: "space-between", gap: 12, marginBottom: 8 }}><strong>{wosProgressMessage || "Processing…"}</strong><strong>{wosProgress}%</strong></div>
+                                    <div role="progressbar" aria-label="Web of Science export upload progress" aria-valuemin={0} aria-valuemax={100} aria-valuenow={wosProgress} style={{ height: 12, borderRadius: 999, overflow: "hidden", background: "#dbeafe" }}><div style={{ width: `${wosProgress}%`, height: "100%", background: "#2563eb", transition: "width 150ms linear" }} /></div>
+                                    {wosProgress >= 100 && <small style={{ display: "block", marginTop: 7, color: "#475569" }}>The percentage indicates file upload completion. The server-side analysis may continue after upload reaches 100%.</small>}
+                                </div>}
+                                {wosError && <p className="error" role="alert">{wosError}</p>}
+                                {wosResult && <div className="results" style={{ marginTop: 24 }}>
+                                    <h3>Literature overview</h3>
+                                    <p>Records imported: {wosResult.recordCount}; records with abstracts: {wosResult.abstractCount}.</p>
+                                    <p>{wosResult.note}</p>
+                                    <ReactMarkdown>{linkifyWosCitations(wosResult.overview || "No overview was returned.", wosResult.records || [])}</ReactMarkdown>
+                                    {wosResult.records?.length > 0 && <><h3 id="wos-references">References</h3><ol>{wosResult.records.map((r, i) => <li id={`wos-reference-${i + 1}`} key={`${r.doi || r.title}-${i}`} style={{ marginBottom: 8 }}><span>{[r.authors, r.year ? `(${r.year})` : "", r.title, r.journal].filter(Boolean).join(". ")}</span>{r.doi ? <>. <a href={`https://doi.org/${normalizeDoi(r.doi)}`} target="_blank" rel="noreferrer">https://doi.org/{normalizeDoi(r.doi)}</a></> : r.url ? <>. <a href={r.url} target="_blank" rel="noreferrer">{r.url}</a></> : "."}</li>)}</ol></>}
+                                    <button type="button" onClick={() => downloadOverviewDocx(`wos-literature-overview-${new Date().toISOString().slice(0, 10)}.docx`, wosResult.overview, "Web of Science Literature Review", [`Research question: ${wosQuestion.trim()}`, `Records imported: ${wosResult.recordCount ?? 0}`, `Records with abstracts: ${wosResult.abstractCount ?? 0}`], wosResult.records || [])}>Export overview to Word (.docx)</button>
+                                </div>}
+                            </section>
+                        )}
+
+
+                {/* =========================================================
                     RESEARCH TASK / ACTION
                     Visible for all four modules
                 ========================================================= */}
@@ -8534,7 +9149,7 @@ ${referencesText}
 
                             {/* ANALYZE / GENERATE BUTTON */}
 
-                            {analysisMode !== "grant" && (
+                            {!["grant", "pdf", "wos"].includes(analysisMode) && (
 
                                 <button
                                     type="button"

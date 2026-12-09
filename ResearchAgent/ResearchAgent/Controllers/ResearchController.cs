@@ -1,4 +1,4 @@
-﻿using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
 using ResearchAgent.Data;
 using ResearchAgent.Models;
@@ -223,6 +223,65 @@ namespace ResearchAgent.Controllers
         }
 
 
+        // Stores local PDF and Web of Science reviews in the existing Analyses table.
+        // This reuses ResearchAnalysis.ResultJson, so no new table or migration is required.
+        [HttpPost("literature-review/history")]
+        public async Task<IActionResult> SaveLiteratureReviewHistory([FromBody] JsonElement request)
+        {
+            try
+            {
+                if (!request.TryGetProperty("recordType", out JsonElement recordTypeElement) ||
+                    !request.TryGetProperty("question", out JsonElement questionElement) ||
+                    !request.TryGetProperty("result", out JsonElement resultElement))
+                {
+                    return BadRequest(new { error = "recordType, question, and result are required." });
+                }
+
+                string? recordType = recordTypeElement.GetString();
+                string? question = questionElement.GetString();
+
+                if (recordType != "pdf-literature-review" && recordType != "wos-literature-review")
+                    return BadRequest(new { error = "Unsupported literature review type." });
+
+                if (string.IsNullOrWhiteSpace(question))
+                    return BadRequest(new { error = "A research question is required." });
+
+                ResearchAnalysis analysis = new ResearchAnalysis
+                {
+                    Id = Guid.NewGuid(),
+                    JobId = null,
+                    Question = question.Trim(),
+                    SearchSource = recordType == "pdf-literature-review" ? "local-pdf" : "web-of-science",
+                    AnalysisMode = recordType,
+                    QueryLimit = null,
+                    PapersPerQuery = null,
+                    MaxTotalPapers = null,
+                    CreatedAt = DateTime.UtcNow,
+                    CompletedAt = DateTime.UtcNow,
+                    Status = "Completed",
+                    IsReanalysis = false,
+                    IsFavorite = false,
+                    ResultJson = resultElement.GetRawText()
+                };
+
+                db.Analyses.Add(analysis);
+                await db.SaveChangesAsync();
+
+                return Ok(new
+                {
+                    id = analysis.Id,
+                    recordType,
+                    question = analysis.Question,
+                    createdAt = analysis.CreatedAt
+                });
+            }
+            catch (Exception ex)
+            {
+                return StatusCode(500, new { error = $"Could not save literature review history: {ex.Message}" });
+            }
+        }
+
+
         [HttpGet("history")]
         public async Task<IActionResult> GetHistory()
         {
@@ -242,7 +301,9 @@ namespace ResearchAgent.Controllers
                     CreatedAt = DateTime.SpecifyKind(x.CreatedAt, DateTimeKind.Utc),
                     CompletedAt = x.CompletedAt.HasValue ? DateTime.SpecifyKind(x.CompletedAt.Value, DateTimeKind.Utc) : (DateTime?)null,
                     Status = x.Status,
-                    RecordType = "analysis"
+                    RecordType = (x.AnalysisMode == "pdf-literature-review" || x.AnalysisMode == "wos-literature-review")
+                        ? x.AnalysisMode
+                        : "analysis"
                 }).ToListAsync();
 
 
@@ -911,6 +972,85 @@ namespace ResearchAgent.Controllers
                 }
                 );
             }
+        }
+
+
+        [HttpPost("pdf-literature-review")]
+        [RequestSizeLimit(110_000_000)]
+        public async Task<IActionResult> PdfLiteratureReview([FromForm] string question, [FromForm] List<IFormFile> files)
+        {
+            if (string.IsNullOrWhiteSpace(question)) return BadRequest("A research question is required.");
+            if (files == null || files.Count == 0) return BadRequest("Select at least one PDF file.");
+
+            using var content = new MultipartFormDataContent();
+            content.Add(new StringContent(question), "question");
+            foreach (var file in files)
+            {
+                if (file.Length == 0) continue;
+                var streamContent = new StreamContent(file.OpenReadStream());
+                streamContent.Headers.ContentType = new System.Net.Http.Headers.MediaTypeHeaderValue("application/pdf");
+                content.Add(streamContent, "files", Path.GetFileName(file.FileName));
+            }
+
+            try
+            {
+                using var response = await httpClient.PostAsync("http://127.0.0.1:8000/pdf-literature-review", content);
+                var result = await response.Content.ReadAsStringAsync();
+                return new ContentResult { StatusCode = (int)response.StatusCode, Content = result, ContentType = "application/json" };
+            }
+            catch (Exception ex) { return StatusCode(502, $"Research service unavailable: {ex.Message}"); }
+        }
+
+        public sealed class PdfLiteratureSynthesisRequest
+        {
+            public string Question { get; set; } = string.Empty;
+            public JsonElement Batches { get; set; }
+            public JsonElement Articles { get; set; }
+        }
+
+        [HttpPost("pdf-literature-review/synthesize")]
+        public async Task<IActionResult> SynthesizePdfLiteratureReview([FromBody] JsonElement request)
+        {
+            if (request.ValueKind != JsonValueKind.Object ||
+                !request.TryGetProperty("question", out var question) ||
+                string.IsNullOrWhiteSpace(question.GetString()))
+                return BadRequest(new { detail = "A research question is required." });
+
+            try
+            {
+                using var content = new StringContent(request.GetRawText(), Encoding.UTF8, "application/json");
+                using var response = await httpClient.PostAsync("http://127.0.0.1:8000/pdf-literature-review/synthesize", content);
+                var result = await response.Content.ReadAsStringAsync();
+                return new ContentResult { StatusCode = (int)response.StatusCode, Content = result, ContentType = "application/json" };
+            }
+            catch (Exception ex)
+            {
+                return StatusCode(502, new { detail = $"Research service unavailable: {ex.Message}" });
+            }
+        }
+
+        [HttpPost("wos/import-review")]
+        [Consumes("multipart/form-data")]
+        public async Task<IActionResult> WebOfScienceImportReview(
+            IFormFile file,
+            [FromForm] string question)
+        {
+            if (string.IsNullOrWhiteSpace(question)) return BadRequest("A research question is required.");
+            if (file == null || file.Length == 0) return BadRequest("Select a Web of Science export file.");
+
+            using var content = new MultipartFormDataContent();
+            content.Add(new StringContent(question), "question");
+            var streamContent = new StreamContent(file.OpenReadStream());
+            streamContent.Headers.ContentType = new System.Net.Http.Headers.MediaTypeHeaderValue("application/octet-stream");
+            content.Add(streamContent, "file", Path.GetFileName(file.FileName));
+
+            try
+            {
+                using var response = await httpClient.PostAsync("http://127.0.0.1:8000/wos-import-review", content);
+                var result = await response.Content.ReadAsStringAsync();
+                return new ContentResult { StatusCode = (int)response.StatusCode, Content = result, ContentType = "application/json" };
+            }
+            catch (Exception ex) { return StatusCode(502, $"Research service unavailable: {ex.Message}"); }
         }
 
     }

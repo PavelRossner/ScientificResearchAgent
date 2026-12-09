@@ -9,18 +9,12 @@ var builder = WebApplication.CreateBuilder(args);
 //SQLite database
 
 //Location: Users-AppData-Local
-//var appDataPath = Path.Combine(
-//    Environment.GetFolderPath(
-//        Environment.SpecialFolder.LocalApplicationData
-//    ),
+//var appDataPath = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
 //    "Scientific Research Agent"
 //);
 
 //Location: Documents-MEGA
-//var appDataPath = Path.Combine(
-//    Environment.GetFolderPath(
-//        Environment.SpecialFolder.UserProfile
-//    ),
+//var appDataPath = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile),
 //    "Documents",
 //    "MEGA",
 //    "Moje projekty",
@@ -28,10 +22,7 @@ var builder = WebApplication.CreateBuilder(args);
 //);
 
 //Location: OneDrive
-var appDataPath = Path.Combine(
-    Environment.GetFolderPath(
-        Environment.SpecialFolder.UserProfile
-    ),
+var appDataPath = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile),
     "OneDrive - Ústav experimentální medicíny",
     "Praha2005",
     "Research Agent"
@@ -39,10 +30,7 @@ var appDataPath = Path.Combine(
 
 Directory.CreateDirectory(appDataPath);
 
-var databasePath = Path.Combine(
-    appDataPath,
-    "ResearchAgent.db"
-);
+var databasePath = Path.Combine(appDataPath, "ResearchAgent.db");
 
 Console.WriteLine($"SQLite database path: {databasePath}");
 
@@ -55,7 +43,7 @@ builder.Services.AddDbContext<ResearchAgentDbContext>(
 
 
 //This line must be commented out when developing the application
-//builder.WebHost.UseUrls("http://localhost:5000");
+builder.WebHost.UseUrls("http://localhost:5000");
 
 
 // Add services to the container

@@ -1,4 +1,4 @@
-from fastapi import FastAPI, HTTPException
+from fastapi import FastAPI, HTTPException, UploadFile, File, Form
 from pydantic import BaseModel, Field, ConfigDict
 from typing import List, Optional, Any
 from integrated_research_agent_zotero_pubmed import (
@@ -19,6 +19,9 @@ import uuid
 import os
 import sys
 import requests
+import csv
+import io
+import re
 
 # --------------------------------------------------
 # CONFIGURE UTF-8 OUTPUT
@@ -2081,6 +2084,294 @@ async def reanalyze_research(
 # --------------------------------------------------
 # CANCEL ANALYSIS OR REANALYSIS
 # --------------------------------------------------
+
+
+# --------------------------------------------------
+# LOCAL PDF LITERATURE OVERVIEW
+# --------------------------------------------------
+@app.post("/pdf-literature-review")
+async def pdf_literature_review(
+    question: str = Form(...),
+    files: List[UploadFile] = File(...)
+):
+    """Extract selected PDF articles and synthesize a source-grounded overview."""
+    if not question.strip():
+        raise HTTPException(status_code=400, detail="Please provide a research question.")
+    if not files:
+        raise HTTPException(status_code=400, detail="Select at least one PDF file.")
+    if len(files) > 30:
+        raise HTTPException(status_code=400, detail="A maximum of 30 PDF files can be processed at once.")
+
+    try:
+        from pypdf import PdfReader
+    except ImportError:
+        raise HTTPException(status_code=503, detail="PDF support is not installed. Install the pypdf package in the research-agent environment.")
+
+    extracted = []
+    total_bytes = 0
+    for upload in files:
+        name = upload.filename or "unnamed.pdf"
+        if not name.lower().endswith(".pdf"):
+            continue
+        content = await upload.read()
+        total_bytes += len(content)
+        if len(content) > 25 * 1024 * 1024:
+            raise HTTPException(status_code=413, detail=f"{name} exceeds the 25 MB per-file limit.")
+        if total_bytes > 100 * 1024 * 1024:
+            raise HTTPException(status_code=413, detail="The total upload exceeds the 100 MB limit.")
+        try:
+            reader = PdfReader(io.BytesIO(content))
+            pages = []
+            for page in reader.pages:
+                pages.append(page.extract_text() or "")
+            text_content = "\n".join(f"[Page {i + 1}]\n{page}" for i, page in enumerate(pages)).strip()
+            if not text_content:
+                extracted.append({"filename": name, "pages": len(reader.pages), "text": "", "warning": "No extractable text; the PDF may be scanned or image-only."})
+            else:
+                extracted.append({"filename": name, "pages": len(reader.pages), "text": text_content[:24000], "warning": None})
+        except Exception as exc:
+            extracted.append({"filename": name, "pages": 0, "text": "", "warning": f"Could not read PDF: {str(exc)[:250]}"})
+
+    usable = [item for item in extracted if item["text"].strip()]
+    if not usable:
+        return {"question": question, "overview": "No extractable PDF text was found. Scanned PDFs require OCR before they can be summarized.", "articles": [{"filename": x["filename"], "pages": x["pages"], "warning": x["warning"]} for x in extracted]}
+
+    try:
+        from integrated_research_agent_zotero_pubmed import get_openai_client
+        client = get_openai_client()
+        model = os.getenv("RESEARCH_OVERVIEW_MODEL", "gpt-5.6-luna")
+        article_summaries = []
+        for article in usable:
+            response = await asyncio.to_thread(
+                client.chat.completions.create,
+                model=model,
+                messages=[
+                    {"role": "system", "content": "You are a careful scientific literature reviewer. Use only the supplied article text. Do not invent details. State when information is unavailable. Preserve author/title details only when explicitly present."},
+                    {"role": "user", "content": f"Research question: {question}\n\nAnalyze this article. Return: (1) bibliographic details identifiable from the text, (2) aim, (3) model/population and methods, (4) principal findings relevant to the question, (5) limitations, (6) relevance to the review. Cite page numbers using the [Page N] markers where possible.\n\nSource file: {article['filename']}\n\nARTICLE TEXT:\n{article['text']}"}
+                ],
+            )
+            article_summaries.append({"filename": article["filename"], "pages": article["pages"], "summary": response.choices[0].message.content or "No summary returned."})
+
+        summary_payload = "\n\n".join(f"SOURCE: {a['filename']}\n{a['summary']}" for a in article_summaries)
+        final_response = await asyncio.to_thread(
+            client.chat.completions.create,
+            model=model,
+            messages=[
+                {"role": "system", "content": "Write a rigorous narrative literature overview based exclusively on the provided article-level analyses. Cite sources by exact PDF filename and page number when supplied. Separate evidence reported by individual studies from cross-study interpretation. Do not invent citations, results, or bibliographic details. Identify disagreements, limitations, and research gaps."},
+                {"role": "user", "content": f"Research question: {question}\n\nPrepare a structured literature overview with headings: Scope and overview; Thematic synthesis; Comparison and consistency of findings; Limitations and evidence gaps; Conclusions. Add source filenames in citations. Explicitly state that this is a synthesis of the uploaded files, not an exhaustive database search.\n\nARTICLE ANALYSES:\n{summary_payload}"}
+            ],
+        )
+        return {
+            "question": question,
+            "overview": final_response.choices[0].message.content or "No overview returned.",
+            "articles": [{"filename": a["filename"], "pages": a["pages"], "summary": a["summary"], "warning": None} for a in article_summaries] + [{"filename": x["filename"], "pages": x["pages"], "warning": x["warning"]} for x in extracted if x["warning"]],
+            "sourceType": "full_text_pdf",
+            "model": model
+        }
+    except HTTPException:
+        raise
+    except Exception as exc:
+        raise HTTPException(status_code=500, detail=f"PDF literature review failed: {str(exc)[:500]}")
+
+
+@app.post("/pdf-literature-review/synthesize")
+async def synthesize_pdf_literature_review(request: dict):
+    """Combine the results of multiple PDF batches into one source-grounded review."""
+    question = str(request.get("question") or "").strip()
+    batches = request.get("batches") or []
+    articles = request.get("articles") or []
+
+    if not question:
+        raise HTTPException(status_code=400, detail="Please provide a research question.")
+    if not isinstance(batches, list) or not batches:
+        raise HTTPException(status_code=400, detail="No PDF batch results were supplied for synthesis.")
+
+    # Use the per-batch overviews and article-level summaries as the evidence base.
+    evidence_parts = []
+    for index, batch in enumerate(batches, start=1):
+        if not isinstance(batch, dict):
+            continue
+        overview = str(batch.get("overview") or "").strip()
+        if overview:
+            evidence_parts.append(f"BATCH {batch.get('batch', index)} OVERVIEW:\n{overview}")
+        batch_articles = batch.get("articles") or []
+        for article in batch_articles:
+            if isinstance(article, dict) and article.get("summary"):
+                evidence_parts.append(
+                    f"SOURCE FILE: {article.get('filename', 'Unknown PDF')}\n"
+                    f"PAGES: {article.get('pages', 'not specified')}\n"
+                    f"ARTICLE ANALYSIS: {article.get('summary')}"
+                )
+
+    # Some frontend versions send all articles separately; include their summaries too,
+    # while avoiding duplicate summaries already present in batch payloads.
+    seen = set()
+    for item in articles if isinstance(articles, list) else []:
+        if not isinstance(item, dict) or not item.get("summary"):
+            continue
+        key = (str(item.get("filename", "")), str(item.get("summary", "")))
+        if key not in seen:
+            seen.add(key)
+            evidence_parts.append(
+                f"SOURCE FILE: {item.get('filename', 'Unknown PDF')}\n"
+                f"PAGES: {item.get('pages', 'not specified')}\n"
+                f"ARTICLE ANALYSIS: {item.get('summary')}"
+            )
+
+    if not evidence_parts:
+        raise HTTPException(status_code=400, detail="The PDF batches contained no overview text or article summaries to synthesize.")
+
+    try:
+        from integrated_research_agent_zotero_pubmed import get_openai_client
+        client = get_openai_client()
+        model = os.getenv("RESEARCH_OVERVIEW_MODEL", "gpt-5.6-luna")
+        evidence = "\n\n---\n\n".join(evidence_parts)
+        # Keep synthesis input bounded to avoid accidentally sending an oversized prompt.
+        evidence = evidence[:100000]
+        response = await asyncio.to_thread(
+            client.chat.completions.create,
+            model=model,
+            messages=[
+                {
+                    "role": "system",
+                    "content": (
+                        "You are a careful scientific literature reviewer. Synthesize only the supplied "
+                        "batch overviews and article analyses. Do not invent findings, citations, authors, "
+                        "or bibliographic details. Distinguish reported evidence from interpretation, "
+                        "identify agreement and disagreement, limitations, and evidence gaps. Cite sources "
+                        "using exact PDF filenames and page numbers when available."
+                    ),
+                },
+                {
+                    "role": "user",
+                    "content": (
+                        f"Research question: {question}\n\nPrepare one coherent literature overview across all uploaded PDFs, "
+                        "not separate summaries by batch. Use headings: Scope and overview; Thematic synthesis; "
+                        "Comparison and consistency of findings; Limitations and evidence gaps; Conclusions. "
+                        "State that the review is based on the supplied PDFs and is not an exhaustive database search.\n\n"
+                        f"BATCH EVIDENCE:\n{evidence}"
+                    ),
+                },
+            ],
+        )
+        return {
+            "question": question,
+            "overview": response.choices[0].message.content or "No overview returned.",
+            "articles": articles if isinstance(articles, list) else [],
+            "sourceType": "full_text_pdf",
+            "model": model,
+            "batchesProcessed": len(batches),
+        }
+    except HTTPException:
+        raise
+    except Exception as exc:
+        raise HTTPException(status_code=500, detail=f"PDF literature synthesis failed: {str(exc)[:500]}")
+
+
+# --------------------------------------------------
+# WEB OF SCIENCE EXPORT IMPORT / ABSTRACT-BASED OVERVIEW
+# --------------------------------------------------
+def _parse_ris_records(text: str):
+    records, current = [], {}
+    for line in text.splitlines():
+        match = re.match(r"^([A-Z0-9]{2})  -\s?(.*)$", line)
+        if not match:
+            continue
+        tag, value = match.group(1), match.group(2).strip()
+        if tag == "TY" and current:
+            records.append(current)
+            current = {}
+        mapping = {"TI": "title", "T1": "title", "AU": "authors", "A1": "authors", "PY": "year", "Y1": "year", "JO": "journal", "JF": "journal", "DO": "doi", "AB": "abstract", "UR": "url", "DI": "doi", "TI": "title"}
+        if tag in mapping and value:
+            key = mapping[tag]
+            if key == "authors":
+                current.setdefault(key, []).append(value)
+            elif key not in current or not current[key]:
+                current[key] = value
+        if tag == "ER":
+            if current:
+                records.append(current)
+                current = {}
+    if current:
+        records.append(current)
+    return records
+
+
+def _parse_wos_export(filename: str, content: bytes):
+    text = content.decode("utf-8-sig", errors="replace")
+    if filename.lower().endswith(".ris") or re.search(r"^TY  -", text, re.M):
+        return _parse_ris_records(text)
+    sample = text[:4096]
+    try:
+        dialect = csv.Sniffer().sniff(sample, delimiters=",\t;")
+    except csv.Error:
+        dialect = csv.excel
+    rows = list(csv.DictReader(io.StringIO(text), dialect=dialect))
+    records = []
+    aliases = {
+        "title": ["title", "article title", "ti"],
+        "authors": ["authors", "author", "au"],
+        "year": ["publication year", "year", "py"],
+        "journal": ["source title", "journal", "so"],
+        "doi": ["doi", "di"],
+        "abstract": ["abstract", "ab"],
+        "url": ["url", "link"]
+    }
+    for row in rows:
+        normalized = {str(k or "").strip().lower(): (v or "").strip() for k, v in row.items()}
+        record = {}
+        for target, names in aliases.items():
+            for name in names:
+                if normalized.get(name):
+                    record[target] = normalized[name]
+                    break
+        if record.get("title"):
+            records.append(record)
+    return records
+
+
+@app.post("/wos-import-review")
+async def wos_import_review(
+    question: str = Form(...),
+    file: UploadFile = File(...)
+):
+    if not question.strip():
+        raise HTTPException(status_code=400, detail="Please provide a research question.")
+    filename = file.filename or "wos-export.csv"
+    if not filename.lower().endswith((".ris", ".csv", ".txt", ".tsv")):
+        raise HTTPException(status_code=400, detail="Upload a Web of Science export in RIS, CSV, TXT, or TSV format.")
+    content = await file.read()
+    if len(content) > 20 * 1024 * 1024:
+        raise HTTPException(status_code=413, detail="The export file exceeds the 20 MB limit.")
+    records = _parse_wos_export(filename, content)
+    if not records:
+        raise HTTPException(status_code=400, detail="No records were recognized. Export full records or records with title and abstract from Web of Science, in CSV or RIS format.")
+    records = records[:250]
+    records_with_abstracts = [r for r in records if r.get("abstract")]
+    try:
+        from integrated_research_agent_zotero_pubmed import get_openai_client
+        client = get_openai_client()
+        model = os.getenv("RESEARCH_OVERVIEW_MODEL", "gpt-5.6-luna")
+        evidence = []
+        for i, record in enumerate(records, 1):
+            authors = record.get("authors", "")
+            if isinstance(authors, list):
+                authors = "; ".join(authors)
+            evidence.append(
+                f"[{i}] Title: {record.get('title','Not supplied')}\nAuthors: {authors or 'Not supplied'}\nYear: {record.get('year','Not supplied')}\nJournal: {record.get('journal','Not supplied')}\nDOI: {record.get('doi','Not supplied')}\nAbstract: {record.get('abstract','No abstract supplied')}"
+            )
+        response = await asyncio.to_thread(
+            client.chat.completions.create,
+            model=model,
+            messages=[
+                {"role": "system", "content": "You are a careful scientific literature reviewer. Use only the supplied bibliographic records and abstracts. Do not infer full-text methods or results that are not present. Cite sources by record number and title. Clearly state when abstracts are unavailable."},
+                {"role": "user", "content": f"Research question: {question}\n\nPrepare a structured literature overview from these Web of Science export records. Include: scope of retrieved records; thematic synthesis of available abstracts; areas of convergence and disagreement supported by abstracts; limitations of metadata-only analysis; research gaps and conclusions. Cite numbered records and DOI when available. Do not claim that this is an exhaustive systematic review.\n\nRECORDS:\n" + "\n\n".join(evidence)}
+            ],
+        )
+        return {"question": question, "overview": response.choices[0].message.content or "No overview returned.", "records": records, "recordCount": len(records), "abstractCount": len(records_with_abstracts), "sourceType": "wos_export_metadata_abstracts", "model": model, "note": "This overview is based only on fields present in the imported export. Full-text access is not assumed."}
+    except Exception as exc:
+        raise HTTPException(status_code=500, detail=f"Web of Science export review failed: {str(exc)[:500]}")
+
 
 @app.post("/cancel/{job_id}")
 async def cancel_analysis(job_id: str):

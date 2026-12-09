@@ -5,3 +5,6 @@ requests
 python-dotenv
 pydantic
 mcp
+pypdf
+python-multipart
+pypdf
