@@ -34,29 +34,16 @@ var databasePath = Path.Combine(appDataPath, "ResearchAgent.db");
 
 Console.WriteLine($"SQLite database path: {databasePath}");
 
-builder.Services.AddDbContext<ResearchAgentDbContext>(
-    options =>
-        options.UseSqlite(
-            $"Data Source={databasePath}"
-        )
-);
-
+builder.Services.AddDbContext<ResearchAgentDbContext>(options => options.UseSqlite($"Data Source={databasePath}"));
 
 //This line must be commented out when developing the application
 builder.WebHost.UseUrls("http://localhost:5000");
-
 
 // Add services to the container
 builder.Services.AddControllers();
 builder.Services.AddEndpointsApiExplorer();
 builder.Services.AddSwaggerGen();
-builder.Services.AddHttpClient(
-    "ResearchApi",
-    client =>
-    {
-        client.Timeout = TimeSpan.FromMinutes(10);
-    }
-);
+builder.Services.AddHttpClient("ResearchApi", client => { client.Timeout = TimeSpan.FromMinutes(10); });
 
 builder.Services.AddCors(options =>
 {
