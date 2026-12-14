@@ -239,6 +239,68 @@ textarea {
 
 
 
+/* ==================================================
+   BACK TO RESEARCH BUTTON
+   ================================================== */
+
+.app-button-back {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 8px;
+    min-height: 36px;
+    padding: 7px 14px;
+    border: 1px solid #d5e1ef;
+    border-radius: 7px;
+    background: #f3f7fc;
+    color: #315b83;
+    font-size: 13px;
+    font-weight: 600;
+    font-family: inherit;
+    cursor: pointer;
+    transition: all 0.18s ease;
+}
+
+.app-button-back:hover {
+    background: #e5effa;
+    border-color: #a9c5e3;
+    color: #174875;
+    box-shadow: 0 2px 5px rgba(35, 75, 120, 0.10);
+}
+
+.app-button-back:active {
+    background: #dce9f7;
+    transform: translateY(1px);
+}
+
+.app-button-back:focus-visible {
+    outline: none;
+    box-shadow: 0 0 0 3px rgba(49, 91, 131, 0.18);
+}
+
+.app-button-back {
+    margin-top: 20px;
+    margin-bottom: 20px;
+}
+
+/* Back button on the Help page */
+.help-page .app-button-back {
+    margin-top: 0;
+    margin-bottom: 10px;
+}
+
+.help-page {
+    width: min(1180px, calc(100% - 32px));
+    margin: 20px auto 36px;
+}
+
+.help-page .help-card {
+    width: 100%;
+    margin: 0;
+}
+
+
+
 /* ---------------------------------- */
 /* EVIDENCE ASSESSMENT */
 /* ---------------------------------- */
@@ -2320,6 +2382,94 @@ textarea {
 }
 
 
+/* ==================================================
+   PDF WRITING SETTINGS
+   ================================================== */
+
+.pdf-writing-settings {
+    margin: 22px 0;
+    padding: 22px;
+    background: #f8fafc;
+    border: 1px solid #dbe3ee;
+    border-radius: 12px;
+}
+
+.pdf-writing-settings h3 {
+    margin: 0 0 5px;
+    color: #183b63;
+    font-size: 16px;
+    font-weight: 600;
+}
+
+.pdf-writing-settings .pdf-settings-description {
+    font-size: 13px;
+}
+
+.pdf-writing-settings .task-field-label {
+    font-size: 13px;
+    font-weight: 600;
+}
+
+.pdf-writing-settings .task-field-control {
+    font-size: 14px;
+}
+
+.pdf-writing-settings .pdf-required-sections small {
+    font-size: 12px;
+}
+
+/* Headings inside the generated PDF literature overview */
+.results h1 {
+    font-size: 1.45rem;
+    font-weight: 600;
+    margin-top: 18px;
+    margin-bottom: 12px;
+}
+
+.results h2 {
+    font-size: 1.4rem;
+    font-weight: 600;
+}
+
+.pdf-settings-description {
+    margin: 0 0 18px;
+    color: #64748b;
+    font-size: 13px;
+}
+
+.pdf-settings-grid {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 18px;
+}
+
+.pdf-required-sections {
+    margin-top: 18px;
+}
+
+.pdf-required-sections small {
+    display: block;
+    margin-top: 6px;
+    color: #64748b;
+}
+
+@media (max-width: 650px) {
+    .pdf-settings-grid {
+        grid-template-columns: 1fr;
+    }
+}
+
+.research-card p.pdf-progress-message {
+    margin: 0 0 8px !important;
+    padding-top: 14px;
+    color: #64748b;
+    font-size: 0.9rem;
+    font-style: italic;
+    line-height: 1.5;
+}
+
+
+
 .stop-analysis-container {
     margin-top: 25px;
 }
@@ -2519,6 +2669,125 @@ textarea {
     transform: translateY(-2px);
 }
 
+
+
+/* ==================================================
+   ANALYSIS HISTORY - COMPACT DESIGN
+   ================================================== */
+
+.history-section {
+    padding: 14px 24px;
+    margin-bottom: 20px;
+    border-radius: 18px;
+}
+
+/* Header */
+
+.analysis-history-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 16px;
+    cursor: pointer;
+    min-height: 48px;
+}
+
+/* Left side */
+
+.analysis-history-title-group {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+}
+
+.analysis-history-icon {
+    width: 36px;
+    height: 36px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 23px;
+    flex-shrink: 0;
+}
+
+.analysis-history-text h2 {
+    margin: 0;
+    color: #284765;
+    font-size: 17px;
+    font-weight: 600;
+}
+
+.analysis-history-text p {
+    margin: 3px 0 0;
+    color: #718096;
+    font-size: 12px;
+}
+
+.history-chevron {
+    display: inline-block;
+    margin-left: 9px;
+    color: #718096;
+    font-size: 16px;
+    transition: transform 0.2s ease;
+}
+
+/* Right side */
+
+.history-header-actions {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    margin-left: auto;
+    flex-shrink: 0;
+}
+
+.history-header-actions button {
+    min-height: 32px;
+    padding: 5px 11px;
+    margin-bottom: 0 !important;
+    font-size: 12px;
+}
+
+/* Hover */
+
+.analysis-history-header:hover .analysis-history-text h2 {
+    color: #356b9b;
+}
+
+.analysis-history-header:focus-visible {
+    outline: 2px solid #92b3e4;
+    outline-offset: 4px;
+    border-radius: 6px;
+}
+
+/* Expanded content */
+
+.history-list {
+    margin-top: 16px;
+    padding-top: 14px;
+    border-top: 1px solid #e8edf3;
+}
+
+/* Responsive layout */
+
+@media (max-width: 600px) {
+    .history-section {
+        padding: 12px 16px;
+    }
+
+    .analysis-history-header {
+        flex-wrap: wrap;
+    }
+
+    .history-header-actions {
+        width: 100%;
+        margin-left: 48px;
+    }
+}
+
+
+
+
 /* ========================================= */
 /* OPENAI SETTINGS */
 /* ========================================= */
@@ -2636,8 +2905,56 @@ textarea {
 }
 
 
+
 /* ========================================================= */
-/* GRANT PROPOSAL GENERATOR */
+/* WoS SEARCH */
+/* ========================================================= */
+
+.task-login-row {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+}
+
+.task-login-row input {
+    flex: 1;
+    min-width: 0;
+}
+
+.task-login-row button {
+    align-self: center;
+    margin: 0;
+    height: 42px;
+    white-space: nowrap;
+    flex-shrink: 0;
+}
+
+/* Web of Science literature overview headings */
+.wos-results h1 {
+    font-size: 1.25rem;
+    font-weight: 600;
+    margin-top: 20px;
+    margin-bottom: 12px;
+}
+
+.wos-results h2 {
+    font-size: 1.15rem;
+    font-weight: 600;
+    margin-top: 22px;
+    margin-bottom: 12px;
+}
+
+.wos-results h3 {
+    font-size: 1.15rem;
+    font-weight: 600;
+    margin-top: 18px;
+    margin-bottom: 10px;
+}
+
+
+
+/* ========================================================= */
+/* GRANT WRITING SUPPORT GENERATOR */
 /* ========================================================= */
 
 .grant-generator-card {
@@ -2649,6 +2966,7 @@ textarea {
     margin-bottom: 30px;
     box-shadow:
         0 3px 12px rgba(0, 0, 0, 0.06);
+    font-size: 14px;
 }
 
 
@@ -2717,7 +3035,7 @@ textarea {
 
     border-radius: 7px;
     font-family: inherit;
-    font-size: 15px;
+    font-size: 14px;
     font-weight: 600;
     display: flex;
     align-items: center;
@@ -2834,6 +3152,81 @@ textarea {
     border-radius: 20px;
     padding: 4px 10px;
 }
+
+
+
+
+/* ========================================================= */
+/* GRANT WRITING SUPPORT GENERATOR — FORM TYPOGRAPHY                */
+/* ========================================================= */
+
+/* Main heading: align with other research modules */
+.grant-generator-header h2 {
+    font-size: 22px;
+    line-height: 1.35;
+    font-weight: 600;
+}
+
+/* Header description */
+.grant-generator-header p {
+    font-size: 13px;
+}
+
+/* Step headings */
+.grant-step-title {
+    font-size: 16px;
+    font-weight: 600;
+}
+
+/* Step numbers and optional labels */
+.grant-step-number {
+    font-size: 13px;
+}
+
+.grant-step-optional {
+    font-size: 12px;
+}
+
+/* Form labels */
+.grant-generator-card label {
+    font-size: 14px;
+    font-weight: 600;
+}
+
+/* Input fields and textareas */
+.grant-generator-card input,
+.grant-generator-card textarea,
+.grant-generator-card select {
+    font-family: inherit;
+    font-size: 14px;
+    line-height: 1.5;
+}
+
+/* Placeholder text */
+.grant-generator-card input::placeholder,
+.grant-generator-card textarea::placeholder {
+    font-size: 14px;
+    color: #94a3b8;
+}
+
+/* Explanatory text below fields */
+.grant-generator-card small,
+.grant-generator-card .grant-field-help {
+    font-size: 12px;
+    line-height: 1.5;
+    color: #64748b;
+}
+
+/* Consistent spacing and focus appearance */
+.grant-generator-card input:focus,
+.grant-generator-card textarea:focus,
+.grant-generator-card select:focus {
+    border-color: #2563eb;
+    outline: none;
+    box-shadow: 0 0 0 3px rgba(37, 99, 235, 0.12);
+}
+
+
 
 
 /* ========================================================= */
@@ -3138,8 +3531,9 @@ textarea {
 }
 
 
+
 /* ========================================================= */
-/* GENERATED GRANT PROPOSAL */
+/* GENERATED GRANT WRITING SUPPORT */
 /* ========================================================= */
 .grant-result-card {
     background: #ffffff;
@@ -3238,6 +3632,148 @@ textarea {
 
     box-shadow:
         0 2px 7px rgba(36, 90, 145, 0.25);
+}
+
+
+/* ========================================================= */
+/* GRANT WRITING SUPPORT – TYPOGRAPHY AND SPACING REFINEMENTS       */
+/* Append at the end of the existing CSS file                */
+/* ========================================================= */
+
+/* Main generated proposal text */
+.grant-proposal-document {
+    font-size: 14px;
+    line-height: 1.65;
+    color: #202124;
+}
+
+/* Main proposal title */
+.grant-proposal-title-section h1 {
+    font-size: 24px;
+    line-height: 1.35;
+    margin-bottom: 20px;
+}
+
+/* Main section headings */
+.grant-proposal-section h2 {
+    font-size: 19px;
+    line-height: 1.4;
+    margin-top: 0;
+    margin-bottom: 18px;
+}
+
+/* Subheadings */
+.grant-aim h3 {
+    font-size: 16px;
+    line-height: 1.4;
+    margin-bottom: 10px;
+}
+
+/* Paragraph spacing */
+.grant-proposal-section p {
+    margin-bottom: 16px;
+    line-height: 1.65;
+}
+
+.grant-proposal-section p:last-child {
+    margin-bottom: 0;
+}
+
+/* Space between consecutive proposal sections */
+.grant-proposal-section {
+    margin-bottom: 28px;
+    padding-bottom: 25px;
+}
+
+/* Custom section headings */
+.grant-custom-section-heading {
+    font-size: 19px;
+    line-height: 1.4;
+    margin-top: 30px;
+    margin-bottom: 16px;
+}
+
+/* Continuous proposal text */
+.grant-continuous-text p,
+.grant-proposal-text p {
+    font-size: 14px;
+    line-height: 1.65;
+    margin-bottom: 16px;
+}
+
+/* Central hypothesis */
+.grant-hypothesis-result {
+    font-size: 15px;
+    line-height: 1.6;
+}
+
+/* References */
+.grant-reference {
+    font-size: 13px;
+    line-height: 1.55;
+    margin-bottom: 10px;
+}
+
+/* Result card header */
+.grant-result-header h2 {
+    font-size: 19px;
+}
+
+.grant-result-header p {
+    font-size: 12px;
+}
+
+/* Mobile adjustments */
+@media (max-width: 700px) {
+    .grant-proposal-document {
+        padding: 22px 20px 28px;
+        font-size: 14px;
+    }
+
+    .grant-proposal-title-section h1 {
+        font-size: 21px;
+    }
+
+    .grant-proposal-section h2 {
+        font-size: 18px;
+    }
+
+    .grant-custom-section-heading {
+        font-size: 18px;
+    }
+}
+
+/* ========================================================= */
+/* Grant Writing Support – SPACING BETWEEN CUSTOM SECTIONS */
+/* ========================================================= */
+
+.grant-proposal-text .grant-custom-section {
+    display: flow-root;
+}
+
+.grant-proposal-text .grant-custom-section+.grant-custom-section {
+    margin-top: 30px;
+}
+
+.grant-proposal-text .grant-custom-section-heading {
+    display: block;
+    margin-top: 0;
+    margin-bottom: 14px;
+    padding-top: 0;
+    font-size: 19px;
+    line-height: 1.4;
+    color: #183b63;
+    font-weight: 600;
+}
+
+.grant-proposal-text .grant-custom-section-text {
+    margin-top: 0;
+    margin-bottom: 16px;
+    line-height: 1.6;
+}
+
+.grant-proposal-text .grant-custom-section-text:last-child {
+    margin-bottom: 0;
 }
 
 
@@ -3410,177 +3946,532 @@ textarea {
         flex-direction:
             column;
     }
+}
+
+.grant-result-docx-button {
+    width: 100%;
+}
 
 
-    .grant-result-docx-button {
-        width: 100%;
-    }
+.grant-proposal-document {
+    padding:
+        25px 20px 30px;
+}
 
 
-    .grant-proposal-document {
-        padding:
-            25px 20px 30px;
-    }
+.grant-proposal-title-section h1 {
+    font-size:
+        24px;
+}
 
 
-    .grant-proposal-title-section h1 {
-        font-size:
-            24px;
-    }
-
-
-    .grant-proposal-section h2 {
-        font-size:
-            20px;
-    }
-
-
-
-    /* ========================================= */
-    /* GRANT PROPOSAL PROGRESS */
-    /* ========================================= */
-
-    .grant-proposal-progress {
-        width: 100%;
-        margin: 14px 0 12px 0;
-    }
-
-    .grant-proposal-progress-header {
-        display: flex;
-        justify-content: space-between;
-        align-items: center;
-        margin-bottom: 7px;
-        font-size: 14px;
-        color: #245a91;
-    }
-
-    .grant-proposal-progress-header span:last-child {
-        font-weight: 600;
-    }
-
-    .grant-proposal-progress-track {
-        width: 100%;
-        height: 10px;
-        background: #e4ebf2;
-        border-radius: 6px;
-        overflow: hidden;
-    }
-
-    .grant-proposal-progress-bar {
-        height: 100%;
-        background: #6f94b8;
-        border-radius: 6px;
-        transition: width 0.4s ease;
-    }
+.grant-proposal-section h2 {
+    font-size:
+        20px;
+}
 
 
 
-    .research-summary-result {
-        margin-top: 24px;
-    }
+/* ========================================= */
+/* GRANT WRITING SUPPORT PROGRESS */
+/* ========================================= */
 
-    .research-summary-result .result-header {
-        margin-bottom: 24px;
-    }
+.grant-proposal-progress {
+    width: 100%;
+    margin: 14px 0 12px 0;
+}
 
-    .research-summary-result .review-section {
-        background: white;
-        border-radius: 8px;
-        padding: 20px;
-        margin-bottom: 18px;
-        box-shadow: 0 2px 8px rgba(0, 0, 0, 0.08);
-    }
+.grant-proposal-progress-header {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    margin-bottom: 7px;
+    font-size: 14px;
+    color: #245a91;
+}
 
-    .research-summary-result .review-section h2 {
-        margin-top: 0;
-        margin-bottom: 14px;
-    }
+.grant-proposal-progress-header span:last-child {
+    font-weight: 600;
+}
 
-    .research-summary-result .review-section p {
-        line-height: 1.6;
-    }
+.grant-proposal-progress-track {
+    width: 100%;
+    height: 10px;
+    background: #e4ebf2;
+    border-radius: 6px;
+    overflow: hidden;
+}
+
+.grant-proposal-progress-bar {
+    height: 100%;
+    background: #6f94b8;
+    border-radius: 6px;
+    transition: width 0.4s ease;
+}
 
 
-    /* ------------------------------------------
+
+.research-summary-result {
+    margin-top: 24px;
+}
+
+.research-summary-result .result-header {
+    margin-bottom: 24px;
+}
+
+.research-summary-result .review-section {
+    background: white;
+    border-radius: 8px;
+    padding: 20px;
+    margin-bottom: 18px;
+    box-shadow: 0 2px 8px rgba(0, 0, 0, 0.08);
+}
+
+.research-summary-result .review-section h2 {
+    margin-top: 0;
+    margin-bottom: 14px;
+}
+
+.research-summary-result .review-section p {
+    line-height: 1.6;
+}
+
+
+/* ------------------------------------------
    RESEARCH SUMMARY ERROR
 ------------------------------------------ */
 
-    .research-summary-error {
-        display: flex;
-        align-items: flex-start;
-        gap: 10px;
-        margin-top: 12px;
-        padding: 10px 14px;
-        border: 1px solid #f1b7b7;
-        border-radius: 6px;
-        background-color: #fff5f5;
-        color: #842029;
-        font-size: 14px;
-        line-height: 1.4;
+.research-summary-error {
+    display: flex;
+    align-items: flex-start;
+    gap: 10px;
+    margin-top: 12px;
+    padding: 10px 14px;
+    border: 1px solid #f1b7b7;
+    border-radius: 6px;
+    background-color: #fff5f5;
+    color: #842029;
+    font-size: 14px;
+    line-height: 1.4;
+}
+
+.research-summary-error-icon {
+    flex-shrink: 0;
+    font-size: 18px;
+    line-height: 20px;
+}
+
+.research-summary-error strong {
+    display: block;
+    margin-bottom: 2px;
+    font-weight: 600;
+}
+
+.research-summary-error-message {
+    color: #842029;
+}
+
+
+.research-theme {
+    margin-bottom: 20px;
+}
+
+.research-theme h3 {
+    margin-bottom: 8px;
+}
+
+.reference-list {
+    padding-left: 28px;
+}
+
+.reference-item {
+    margin-bottom: 10px;
+    scroll-margin-top: 20px;
+}
+
+
+.research-summary-title-row {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 20px;
+}
+
+.research-summary-title-row h2 {
+    margin: 0;
+}
+
+.export-button {
+    padding: 8px 14px;
+    border: none;
+    border-radius: 5px;
+    background-color: #245a91;
+    color: white;
+    cursor: pointer;
+    font-size: 14px;
+}
+
+.export-button:hover {
+    background-color: #1d4976;
+}
+
+
+
+/* =========================================================
+       SCIENTIFIC RESEARCH AGENT — HELP DOCUMENT
+       All selectors are scoped to the help view.
+       ========================================================= */
+
+.help-card {
+    width: min(1180px, calc(100% - 32px));
+    margin: 24px auto 36px;
+    padding: 30px 38px 40px;
+    background: #ffffff;
+    border: 1px solid #dce5ef;
+    border-radius: 16px;
+    box-shadow: 0 5px 18px rgba(25, 55, 85, 0.06);
+}
+
+.help-header {
+    display: flex;
+    align-items: center;
+    gap: 18px;
+    padding: 2px 0 24px;
+    border-bottom: 1px solid #e5ebf2;
+}
+
+.help-header .section-icon {
+    width: 52px;
+    height: 52px;
+    flex: 0 0 52px;
+    border-radius: 14px;
+    background: #edf4fb;
+    color: #245a91;
+    font-size: 25px;
+    font-weight: 700;
+}
+
+.help-title {
+    margin: 0;
+    color: #183b5b;
+    font-size: 25px;
+    line-height: 1.25;
+    font-weight: 700;
+    letter-spacing: -0.3px;
+}
+
+.help-subtitle {
+    margin: 5px 0 0;
+    color: #718096;
+    font-size: 14px;
+    line-height: 1.4;
+}
+
+.help-content {
+    max-width: 980px;
+    margin: 26px auto 0;
+    color: #344054;
+    font-size: 14px;
+    line-height: 1.72;
+}
+
+.help-content>p:first-child {
+    color: #263f58;
+    font-size: 15px;
+    line-height: 1.75;
+}
+
+/* Main guide sections */
+.help-content h1 {
+    margin: 38px 0 18px;
+    padding: 12px 12px 12px 24px;
+    border: 0;
+    border-left: 4px solid #3978b8;
+    border-radius: 0 8px 8px 0;
+    background: #f1f6fb;
+    color: #194f80;
+    font-size: 21px;
+    line-height: 1.35;
+    font-weight: 700;
+}
+
+.help-content h1:first-child {
+    margin-top: 0;
+}
+
+/* Subsections */
+.help-content h2 {
+    margin: 27px 0 10px;
+    padding: 0 0 7px;
+    border-bottom: 1px solid #e7edf4;
+    color: #245a91;
+    font-size: 17px;
+    line-height: 1.4;
+    font-weight: 700;
+}
+
+.help-content h3 {
+    margin: 20px 0 7px;
+    color: #344b63;
+    font-size: 14px;
+    line-height: 1.4;
+    font-weight: 700;
+}
+
+.help-content p {
+    margin: 0 0 13px;
+}
+
+.help-content ul,
+.help-content ol {
+    margin: 9px 0 19px;
+    padding-left: 25px;
+}
+
+.help-content li {
+    margin: 0 0 6px;
+    padding-left: 3px;
+}
+
+.help-content li::marker {
+    color: #3978b8;
+}
+
+.help-content blockquote {
+    margin: 20px 0 24px;
+    padding: 16px 20px;
+    border: 1px solid #d7e6f5;
+    border-left: 4px solid #3978b8;
+    border-radius: 8px;
+    background: #f2f7fc;
+    color: #304b66;
+}
+
+.help-content blockquote p {
+    margin: 0;
+}
+
+.help-content hr {
+    height: 1px;
+    margin: 30px 0;
+    border: 0;
+    background: #e3eaf2;
+}
+
+.help-content table {
+    width: 100%;
+    margin: 18px 0 24px;
+    border-collapse: separate;
+    border-spacing: 0;
+    overflow: hidden;
+    border: 1px solid #dce5ee;
+    border-radius: 8px;
+    font-size: 13px;
+}
+
+.help-content th {
+    background: #edf3f9;
+    color: #234f78;
+    font-weight: 700;
+    text-align: left;
+}
+
+.help-content th,
+.help-content td {
+    padding: 10px 13px;
+    border-bottom: 1px solid #e3eaf1;
+    text-align: left;
+    vertical-align: top;
+}
+
+.help-content tr:last-child td {
+    border-bottom: 0;
+}
+
+.help-content tbody tr:nth-child(even) {
+    background: #f8fafc;
+}
+
+.help-content strong {
+    color: #263f58;
+    font-weight: 700;
+}
+
+.help-content code {
+    padding: 2px 5px;
+    border-radius: 4px;
+    background: #eef2f6;
+    color: #245a91;
+    font-size: 0.92em;
+}
+
+.help-content a {
+    color: #1769aa;
+    text-decoration: underline;
+    text-underline-offset: 2px;
+}
+
+.help-content a:hover {
+    color: #104d80;
+}
+
+@media (max-width: 700px) {
+    .help-card {
+        width: calc(100% - 20px);
+        margin: 10px auto 22px;
+        padding: 20px 16px 26px;
+        border-radius: 12px;
+    }
+}
+
+.help-header {
+    gap: 12px;
+    padding-bottom: 18px;
+}
+
+.help-header .section-icon {
+    width: 42px;
+    height: 42px;
+    flex-basis: 42px;
+    font-size: 21px;
+}
+
+.help-title {
+    font-size: 21px;
+}
+
+.help-content {
+    margin-top: 20px;
+    font-size: 13.5px;
+}
+
+.help-content h1 {
+    margin-top: 30px;
+    font-size: 18px;
+}
+
+.help-content h2 {
+    font-size: 16px;
+}
+
+.help-content table {
+    display: block;
+    overflow-x: auto;
+}
+
+
+/* =========================================================
+   HELP — INTERACTIVE MODULE DECISION TREE
+   ========================================================= */
+
+.help-decision-tree {
+    margin: 0 0 30px;
+    padding: 22px 24px;
+    background: #f8fafc;
+    border: 1px solid #dce5ef;
+    border-radius: 10px;
+}
+
+.help-decision-title {
+    margin: 0 0 12px;
+    padding: 12px 12px 12px 12px !important;
+    border-left: 4px solid #3978b8;
+    border-radius: 0 7px 7px 0;
+    background: #edf4fb;
+    color: #194f80;
+    font-size: 19px;
+}
+
+.help-decision-intro {
+    margin-bottom: 20px;
+}
+
+.help-decision-question {
+    margin: 18px 0 12px;
+    color: #245a91;
+    font-size: 16px;
+}
+
+.help-decision-options {
+    display: grid;
+    gap: 9px;
+}
+
+.help-decision-option {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    width: 100%;
+    padding: 13px 16px;
+    border: 1px solid #d7e3ef;
+    border-radius: 7px;
+    background: #ffffff;
+    color: #263f58;
+    font: inherit;
+    text-align: left;
+    cursor: pointer;
+    transition: background 0.2s, border-color 0.2s;
+}
+
+.help-decision-option:hover {
+    background: #edf4fb;
+    border-color: #3978b8;
+}
+
+.help-decision-arrow {
+    margin-left: 12px;
+    color: #3978b8;
+    font-size: 18px;
+}
+
+.help-decision-result {
+    margin-top: 16px;
+    padding: 20px;
+    border: 1px solid #c9ddef;
+    border-left: 4px solid #3978b8;
+    border-radius: 8px;
+    background: #ffffff;
+}
+
+.help-decision-result-label {
+    color: #718096;
+    font-size: 12px;
+    font-weight: 700;
+    text-transform: uppercase;
+    letter-spacing: 0.5px;
+}
+
+.help-decision-result h3 {
+    margin: 8px 0;
+    color: #194f80;
+    font-size: 19px;
+}
+
+.help-decision-result p {
+    margin-bottom: 14px;
+}
+
+.help-decision-reset {
+    margin-top: 12px;
+    padding: 7px 12px;
+    border: 1px solid #cbd9e8;
+    border-radius: 6px;
+    background: #f4f8fc;
+    color: #245a91;
+    cursor: pointer;
+    font: inherit;
+}
+
+.help-decision-reset:hover {
+    background: #e8f1fa;
+}
+
+@media (max-width: 700px) {
+    .help-decision-tree {
+        padding: 16px;
     }
 
-    .research-summary-error-icon {
-        flex-shrink: 0;
-        font-size: 18px;
-        line-height: 20px;
+    .help-decision-option {
+        padding: 12px;
     }
-
-    .research-summary-error strong {
-        display: block;
-        margin-bottom: 2px;
-        font-weight: 600;
-    }
-
-    .research-summary-error-message {
-        color: #842029;
-    }
-
-
-    .research-theme {
-        margin-bottom: 20px;
-    }
-
-    .research-theme h3 {
-        margin-bottom: 8px;
-    }
-
-    .reference-list {
-        padding-left: 28px;
-    }
-
-    .reference-item {
-        margin-bottom: 10px;
-        scroll-margin-top: 20px;
-    }
-
-
-    .research-summary-title-row {
-        display: flex;
-        justify-content: space-between;
-        align-items: center;
-        gap: 20px;
-    }
-
-    .research-summary-title-row h2 {
-        margin: 0;
-    }
-
-    .export-button {
-        padding: 8px 14px;
-        border: none;
-        border-radius: 5px;
-        background-color: #245a91;
-        color: white;
-        cursor: pointer;
-        font-size: 14px;
-    }
-
-    .export-button:hover {
-        background-color: #1d4976;
-    }
-
-
-
-
-
 }

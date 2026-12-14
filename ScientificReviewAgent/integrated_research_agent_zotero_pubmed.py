@@ -54,7 +54,7 @@ PUBMED_BASE_URL = (
 MAX_PAPERS_TO_READ = 50
 
 # Evidence Analysis
-PAGES_TO_READ = 2
+PAGES_TO_READ = 1000
 
 # Scientific Writing
 WRITING_PAGES_TO_READ = 1000
@@ -576,6 +576,91 @@ def fix_encoding_recursive(data):
 # ------------------------------------------
 # OBTAINING BEAVER DETAILS
 # ------------------------------------------
+def get_available_pdf_attachments(paper):
+
+    attachments = paper.get("attachments", [])
+    if not isinstance(attachments, list):
+        return []
+
+    available_attachments = []
+    unavailable_status_tokens = (
+        "unavailable",
+        "not available",
+        "not_available",
+        "missing",
+        "not found",
+        "not_found",
+        "deleted",
+        "error",
+        "metadata_only",
+    )
+
+    for attachment in attachments:
+        if not isinstance(attachment, dict):
+            continue
+
+        normalized_attachment = dict(attachment)
+        attachment_id = (
+            normalized_attachment.get("attachment_id")
+            or normalized_attachment.get("attachmentId")
+            or normalized_attachment.get("id")
+            or normalized_attachment.get("attachment_key")
+            or normalized_attachment.get("key")
+        )
+        if not attachment_id:
+            continue
+
+        normalized_attachment["attachment_id"] = attachment_id
+        status = str(
+            normalized_attachment.get("status", "")
+            or normalized_attachment.get("availability", "")
+            or normalized_attachment.get("availability_status", "")
+        ).strip().casefold()
+
+        if any(
+            token in status
+            for token in unavailable_status_tokens
+        ):
+            continue
+
+        filename_values = (
+            normalized_attachment.get("filename"),
+            normalized_attachment.get("name"),
+            normalized_attachment.get("title"),
+            normalized_attachment.get("path"),
+        )
+        content_type_values = (
+            normalized_attachment.get("content_type"),
+            normalized_attachment.get("mime_type"),
+            normalized_attachment.get("contentType"),
+            normalized_attachment.get("mimeType"),
+        )
+
+        is_pdf = (
+            "available" in status
+            or "readable" in status
+            or normalized_attachment.get("available") is True
+            or normalized_attachment.get("is_available") is True
+            or any(
+                str(value).casefold().endswith(".pdf")
+                for value in filename_values
+                if value
+            )
+            or any(
+                str(value).casefold() == "application/pdf"
+                for value in content_type_values
+                if value
+            )
+        )
+
+        if is_pdf:
+            available_attachments.append(
+                normalized_attachment
+            )
+
+    return available_attachments
+
+
 async def get_beaver_item_details(
     session,
     item_ids
@@ -590,7 +675,7 @@ async def get_beaver_item_details(
             "get_item_details",
             {
                 "item_ids": item_ids,
-                "include_attachments": False,
+                "include_attachments": True,
                 "include_notes": False
             }
         )
@@ -972,34 +1057,56 @@ async def search_beaver(
                             item_id
                         ]
 
-                        # ----------------------------------
+                        detailed_attachments = detailed_item.get(
+                            "attachments"
+                        )
+                        search_attachments = paper.get(
+                            "attachments",
+                            []
+                        )
+
+                        if not isinstance(search_attachments, list):
+                            search_attachments = []
+
+                        if isinstance(detailed_attachments, list):
+                            paper["attachments"] = (
+                                detailed_attachments
+                                + search_attachments
+                            )
+
+                        # ------------------------------------------
                         # MERGE DOI
-                        # ----------------------------------
-                        paper["doi"] = str(
-                            detailed_item.get(
-                                "DOI",
-                                ""
-                            )
+                        # ------------------------------------------
+
+                        paper["doi"] = (
+                            detailed_item.get("DOI")
+                            or detailed_item.get("doi")
+                            or paper.get("doi")
+                            or ""
                         ).strip()
 
-                        # ----------------------------------
+
+                        # ------------------------------------------
                         # MERGE PMID
-                        # ----------------------------------
-                        paper["pmid"] = str(
-                            detailed_item.get(
-                                "PMID",
-                                ""
-                            )
+                        # ------------------------------------------
+
+                        paper["pmid"] = (
+                            detailed_item.get("PMID")
+                            or detailed_item.get("pmid")
+                            or paper.get("pmid")
+                            or ""
                         ).strip()
 
-                        # ----------------------------------
+
+                        # ------------------------------------------
                         # MERGE PMCID
-                        # ----------------------------------
-                        paper["pmcid"] = str(
-                            detailed_item.get(
-                                "PMCID",
-                                ""
-                            )
+                        # ------------------------------------------
+
+                        paper["pmcid"] = (
+                            detailed_item.get("PMCID")
+                            or detailed_item.get("pmcid")
+                            or paper.get("pmcid")
+                            or ""
                         ).strip()
 
                         # ----------------------------------
@@ -1070,7 +1177,15 @@ async def search_beaver(
                                     "abstractNote",
                                     ""
                                 )
-                            )
+                            )                        
+                            
+                        # Preserve Zotero archiveLocation (may contain PMID)
+                        paper["archiveLocation"] = (
+                            detailed_item.get("archiveLocation")
+                            or detailed_item.get("archive_location")
+                            or paper.get("archiveLocation")
+                            or ""
+                        )
 
                         # ----------------------------------
                         # DEBUG OUTPUT
@@ -1166,11 +1281,9 @@ def select_best_papers(papers):
                 []
             )
 
-            available_attachments = [
-                attachment
-                for attachment in attachments
-                if attachment.get("status") == "available"
-            ]
+            available_attachments = get_available_pdf_attachments(
+                paper
+            )
 
             # Skip Zotero papers without readable PDF
             if not available_attachments:
@@ -1226,6 +1339,43 @@ def select_best_papers(papers):
     return candidates[:MAX_PAPERS_TO_READ]
 
 
+def get_zotero_pmid(paper):
+
+    # Check fields that may contain a PMID
+    for field in ("pmid", "PMID", "archiveLocation"):
+
+        value = str(paper.get(field, "")).strip()
+
+        match = re.search(r"\b(\d{7,9})\b", value)
+
+        if match:
+            return match.group(1)
+
+    # Check PubMed URL
+    url = str(paper.get("url", ""))
+
+    match = re.search(
+        r"(?:pubmed/|list_uids=)(\d{7,9})",
+        url,
+        re.IGNORECASE
+    )
+
+    if match:
+        return match.group(1)
+
+    # Check the Extra field, where Zotero may store
+    # identifiers as text such as PMID: 11937046
+    extra = str(paper.get("extra", ""))
+
+    match = re.search(
+        r"\bPMID\s*:\s*(\d{7,9})\b",
+        extra,
+        re.IGNORECASE
+    )
+
+    return match.group(1) if match else ""
+
+
 # --------------------------------------------------
 # MATCH REQUESTED PAPERS TO ZOTERO
 # --------------------------------------------------
@@ -1251,7 +1401,7 @@ async def find_requested_papers_in_zotero(
         for line in paper_request.splitlines()
         if line.strip()
     ]
-
+    
     if not requested_lines:
         return []
     
@@ -1268,12 +1418,13 @@ async def find_requested_papers_in_zotero(
         )
 
     matched_papers = []
+    unmatched_requests = []
 
     for number, requested_paper in enumerate(
         requested_lines,
         start=1
     ):
-
+        
         if progress_callback:
 
             progress_callback(
@@ -1308,15 +1459,19 @@ async def find_requested_papers_in_zotero(
             limit=10,
             max_total=10,
             progress_callback=None
-        )
+        )      
 
         if not zotero_results:
+            zotero_results = {}
 
             print(
-                "⚠ No Zotero results found."
+                "⚠ No initial Zotero results. "
+                "Will try identifier-based searches."
             )
 
-            continue
+        # Keep all results found during the different searches
+        
+        all_zotero_results = dict(zotero_results)
 
         # ------------------------------------------
         # NORMALIZE REQUEST
@@ -1411,37 +1566,128 @@ async def find_requested_papers_in_zotero(
                     best_match = paper
                     break
 
+
+
+        # ------------------------------------------
+        # EXTRACT REQUESTED PMID
+        # ------------------------------------------
+
+        pmid_match = re.search(
+            r"\bPMID\s*:\s*(\d{7,9})\b",
+            requested_paper,
+            re.IGNORECASE
+        )
+
+        requested_pmid = (
+            pmid_match.group(1)
+            if pmid_match
+            else ""
+        )
+        
+        print(f"  DEBUG: Extracted PMID = {requested_pmid!r}")
+        
+        
+        # ------------------------------------------
+        # PMID MATCHING IN EXISTING RESULTS
+        # ------------------------------------------
+
+        if best_match is None and requested_pmid:
+
+            print(
+                f"  Searching existing results for "
+                f"PMID: {requested_pmid}"
+            )
+
+            for paper in all_zotero_results.values():
+
+                zotero_pmid = get_zotero_pmid(paper)
+
+                if zotero_pmid == requested_pmid:
+
+                    best_match = paper
+
+                    print(
+                        "  ✓ Matched by PMID in existing results"
+                    )
+
+                    break
+
+        # ------------------------------------------
+        # DEDICATED ZOTERO PMID SEARCH
+        # ------------------------------------------
+
+        if best_match is None and requested_pmid:
+
+            print(
+                f"  Performing dedicated Zotero search "
+                f"for PMID: {requested_pmid}"
+            )
+
+            try:
+
+                pmid_results = await search_beaver(
+                    [
+                        requested_pmid,
+                        f"PMID {requested_pmid}"
+                    ],
+                    limit=10,
+                    max_total=20,
+                    progress_callback=None
+                )          
+                
+                if pmid_results:
+
+                    # Add new results without discarding
+                    # candidates from the original search
+                    all_zotero_results.update(pmid_results)
+
+                    for paper in pmid_results.values():
+
+                        zotero_pmid = get_zotero_pmid(paper)
+
+                        if zotero_pmid == requested_pmid:
+
+                            best_match = paper
+
+                            print(
+                                "  ✓ Matched by dedicated PMID search"
+                            )
+
+                            break
+
+            except Exception as e:
+
+                print(
+                    f"  ⚠ PMID search failed: {e}"
+                )
+
         # ------------------------------------------
         # TITLE FALLBACK
         # ------------------------------------------
 
         if best_match is None:
 
-            normalized_requested_title = (
-                normalize_paper_title(
-                    requested_title
-                )
+            normalized_reference = normalize_paper_title(
+                requested_paper
             )
 
-            for paper in zotero_results.values():
+            for paper in all_zotero_results.values():
 
                 zotero_title = normalize_paper_title(
-                    paper.get(
-                        "title",
-                        ""
-                    )
+                    paper.get("title", "")
                 )
 
                 if (
-                    normalized_requested_title
+                    normalized_reference
                     and zotero_title
-                    and (
-                        normalized_requested_title
-                        == zotero_title
-                    )
+                    and len(zotero_title.split()) >= 3
+                    and zotero_title in normalized_reference
                 ):
-
                     best_match = paper
+                    print(
+                        "  ✓ Matched by article title "
+                        "within bibliographic reference"
+                    )
                     break
 
         # ------------------------------------------
@@ -1470,16 +1716,9 @@ async def find_requested_papers_in_zotero(
                 f"{best_match.get('item_id', '')}"
             )
 
-            attachments = [
-                attachment
-                for attachment in best_match.get(
-                    "attachments",
-                    []
-                )
-                if attachment.get(
-                    "status"
-                ) == "available"
-            ]
+            attachments = get_available_pdf_attachments(
+                best_match
+            )
 
             if attachments:
 
@@ -1495,6 +1734,9 @@ async def find_requested_papers_in_zotero(
                 )
 
             else:
+                unmatched_requests.append(
+                    f"{requested_paper} (no available PDF attachment)"
+                )
 
                 print(
                     "  ⚠ Paper found, but no "
@@ -1502,12 +1744,25 @@ async def find_requested_papers_in_zotero(
                 )
 
         else:
+            unmatched_requests.append(
+                f"{requested_paper} (no exact DOI or title match)"
+            )
 
             print()
             print(
                 "⚠ Requested paper was not "
                 "matched in Zotero."
             )
+
+    if unmatched_requests:
+        raise ValueError(
+            f"Only {len(matched_papers)} of "
+            f"{len(requested_lines)} requested papers were matched "
+            "to Zotero papers with available full-text attachments. "
+            "No partial research summary was created. Papers not "
+            "included: "
+            + "; ".join(unmatched_requests)
+        )
 
     return matched_papers
 
@@ -1649,6 +1904,7 @@ async def extract_evidence(selected_papers):
 async def extract_writing_papers(selected_papers):
 
     writing_papers = []
+    failed_papers = []
 
     async with streamable_http_client(
         BEAVER_URL
@@ -1697,13 +1953,29 @@ async def extract_writing_papers(selected_papers):
                         }
                     )
 
-                    paper_text = ""
+                    result_text = "\n".join(
+                        content.text
+                        for content in result.content
+                        if hasattr(content, "text")
+                    ).strip()
 
-                    for content in result.content:
+                    if getattr(result, "isError", False):
+                        raise RuntimeError(
+                            result_text
+                            or "Zotero returned an error while reading the attachment."
+                        )
 
-                        if hasattr(content, "text"):
+                    if not result_text:
+                        raise RuntimeError(
+                            "Zotero returned no text for the attachment."
+                        )
 
-                            paper_text += content.text
+                    if result_text.casefold() == "internal server error":
+                        raise RuntimeError(
+                            "Zotero returned an internal server error while reading the attachment."
+                        )
+
+                    paper_text = result_text
 
                     writing_papers.append(
                         {
@@ -1772,10 +2044,21 @@ async def extract_writing_papers(selected_papers):
 
                 except Exception as error:
 
+                    failed_papers.append(
+                        f"{title}: {error}"
+                    )
+
                     print(
                         f"  ✗ Could not read paper: "
                         f"{error}"
                     )
+
+    if failed_papers:
+        raise ValueError(
+            "Could not read every selected paper. "
+            "No research summary was created. Failures: "
+            + "; ".join(failed_papers)
+        )
 
     return writing_papers
 
@@ -2101,6 +2384,7 @@ def analyze_papers_for_writing(
 ):
 
     paper_analyses = []
+    failed_papers = []
 
     for number, paper in enumerate(
         writing_papers,
@@ -2197,11 +2481,22 @@ def analyze_papers_for_writing(
 
         except Exception as error:
 
+            failed_papers.append(
+                f"{title}: {error}"
+            )
+
             print(
                 f"  ✗ Could not analyze paper: "
                 f"{error}"
             )
             
+    if failed_papers:
+        raise ValueError(
+            "Could not analyze every selected paper. "
+            "No research summary was created. Failures: "
+            + "; ".join(failed_papers)
+        )
+
     return paper_analyses
 
 
@@ -4502,6 +4797,13 @@ The papers were selected by the user from their Zotero
 library. The paper analyses were prepared from the complete
 available paper texts.
 
+Every paper analysis supplied below represents a paper the
+user selected for inclusion. Use every supplied paper in the
+research summary: cite each paper at least once where its
+findings are relevant, and include every supplied paper in
+the references array. Do not silently omit a paper because
+its findings are less prominent or overlap with another study.
+
 Your task is to synthesize the papers into a coherent
 scientific research summary.
 
@@ -4731,14 +5033,15 @@ Use exactly this structure:
 REFERENCE LIST RULES
 --------------------------------------------------
 
-The "references" array must contain ONLY papers that are
-actually cited in the generated summary.
+The "references" array must contain every paper in the
+supplied paper analyses, and every such paper must be cited
+at least once in the generated summary.
 
 Use the original reference_number assigned to each paper.
 
 Do NOT create new reference numbers.
 
-Do NOT include uncited papers in the reference list.
+Ensure every paper in the reference list is cited in the summary.
 
 The reference text should be constructed only from the
 bibliographic information supplied for that paper.
@@ -4911,6 +5214,204 @@ PAPER ANALYSES
             required_sections,
             effective_target_words
         )
+
+    summary = enforce_research_summary_paper_coverage(
+        summary,
+        numbered_papers
+    )
+
+    return summary
+
+
+def get_summary_cited_reference_numbers(summary):
+
+    summary_text = "\n".join(
+        str(value)
+        for key, value in summary.items()
+        if key != "references"
+    )
+
+    cited_numbers = set()
+
+    for citation in re.findall(
+        r"\[([0-9]+(?:\s*[,;\u2013\u2014-]\s*[0-9]+)*)\]",
+        summary_text
+    ):
+        for item in re.split(r"\s*[,;]\s*", citation):
+            range_match = re.fullmatch(
+                r"([0-9]+)\s*[\u2013\u2014-]\s*([0-9]+)",
+                item
+            )
+
+            if range_match:
+                start, end = map(int, range_match.groups())
+                cited_numbers.update(range(start, end + 1))
+            elif item.isdigit():
+                cited_numbers.add(int(item))
+
+    return cited_numbers
+
+
+def enforce_research_summary_paper_coverage(
+    summary,
+    numbered_papers
+):
+
+    if not isinstance(summary, dict):
+        raise ValueError(
+            "The research summary was not returned as a JSON object."
+        )
+
+    expected_numbers = {
+        paper["reference_number"]
+        for paper in numbered_papers
+    }
+
+    client = get_openai_client()
+
+    for revision in range(3):
+        cited_numbers = get_summary_cited_reference_numbers(
+            summary
+        )
+        missing_numbers = expected_numbers - cited_numbers
+
+        print(
+            "RESEARCH SUMMARY PAPER COVERAGE:",
+            f"{len(expected_numbers) - len(missing_numbers)}"
+            f"/{len(expected_numbers)} papers cited",
+            flush=True
+        )
+
+        if not missing_numbers:
+            break
+
+        missing_papers = [
+            paper
+            for paper in numbered_papers
+            if paper["reference_number"] in missing_numbers
+        ]
+
+        prompt = f"""
+Revise the scientific research summary below so that every
+currently missing selected paper contributes to its scientific
+synthesis. The missing reference numbers are:
+{sorted(missing_numbers)}
+
+Use the supplied analyses for those papers to add accurate,
+relevant findings to the appropriate summary sections. Cite
+each missing paper at least once using its existing number in
+square brackets. Preserve all supported content and citations
+already in the summary. Include every selected paper in the
+references array, with its original number and supplied
+bibliographic details. Do not invent findings or references.
+
+Return only valid JSON with the same keys and structure as the
+current summary.
+
+CURRENT SUMMARY:
+{json.dumps(summary, ensure_ascii=False, indent=2)}
+
+ANALYSES FOR PAPERS THAT MUST BE ADDED:
+{json.dumps(missing_papers, ensure_ascii=False, indent=2)}
+"""
+
+        response = client.responses.create(
+            model="gpt-5.6-luna",
+            input=prompt
+        )
+
+        summary = json.loads(
+            response.output_text
+        )
+
+        if not isinstance(summary, dict):
+            raise ValueError(
+                "The revised research summary was not returned "
+                "as a JSON object."
+            )
+
+    remaining_numbers = expected_numbers - get_summary_cited_reference_numbers(
+        summary
+    )
+
+    if remaining_numbers:
+        raise ValueError(
+            "The generated research summary did not cite every "
+            "selected paper after three coverage revisions. "
+            "Missing reference numbers: "
+            + ", ".join(map(str, sorted(remaining_numbers)))
+        )
+
+    supplied_references = summary.get("references", [])
+    if not isinstance(supplied_references, list):
+        supplied_references = []
+
+    existing_references = {
+        reference.get("reference_number"): reference
+        for reference in supplied_references
+        if isinstance(reference, dict)
+    }
+
+    complete_references = []
+
+    for paper in numbered_papers:
+        reference_number = paper["reference_number"]
+        existing_reference = existing_references.get(
+            reference_number,
+            {}
+        )
+
+        reference_text = existing_reference.get(
+            "reference",
+            ""
+        )
+
+        if not reference_text:
+            authors = paper.get("authors", [])
+            if isinstance(authors, list):
+                authors = "; ".join(
+                    str(author)
+                    for author in authors
+                    if author
+                )
+
+            details = [
+                str(authors).strip(),
+                f"({paper.get('year')})" if paper.get("year") else "",
+                str(paper.get("title", "")).strip(),
+                str(paper.get("journal", "")).strip(),
+            ]
+            reference_text = ". ".join(
+                detail.rstrip(".")
+                for detail in details
+                if detail
+            )
+
+            volume_issue = paper.get("volume", "")
+            if paper.get("issue"):
+                volume_issue = (
+                    f"{volume_issue}({paper['issue']})"
+                    if volume_issue
+                    else str(paper["issue"])
+                )
+
+            if volume_issue:
+                reference_text += f". {volume_issue}"
+            if paper.get("pages"):
+                reference_text += f", {paper['pages']}"
+            if paper.get("doi"):
+                reference_text += f". DOI: {paper['doi']}"
+            if paper.get("pmid"):
+                reference_text += f". PMID: {paper['pmid']}"
+
+        complete_references.append(
+            {
+                "reference_number": reference_number,
+                "reference": reference_text or paper.get("title", "")
+            }
+        )
+
+    summary["references"] = complete_references
 
     return summary
 
@@ -6852,17 +7353,9 @@ async def reanalyze_existing_papers(
                 []
             )
 
-            available_attachments = [
-
-                attachment
-
-                for attachment in attachments
-
-                if attachment.get(
-                    "status"
-                ) == "available"
-
-            ]
+            available_attachments = get_available_pdf_attachments(
+                paper
+            )
 
             if not available_attachments:
 
@@ -7593,17 +8086,9 @@ async def main(
             # ------------------------------------------
             # FIND AVAILABLE ATTACHMENTS
             # ------------------------------------------
-            available_attachments = [
-
-                attachment
-
-                for attachment in attachments
-
-                if (
-                    isinstance(attachment, dict)
-                    and attachment.get("status") == "available"
-                )
-            ]
+            available_attachments = get_available_pdf_attachments(
+                paper
+            )
 
             # ------------------------------------------
             # SKIP PAPERS WITHOUT READABLE ATTACHMENTS
