@@ -77,6 +77,10 @@ data/
 publish/
 Publish/
 published/
+installer-local/
+installer-OneDrive/
+publish-local/
+publish-OneDrive/
 
 # ==========================================
 # Logs
@@ -115,7 +119,7 @@ installer/*.exe
 GitHub.docx
 ~$*.docx
 ~$*.doc
-_Papers/
+_Papers
 
 # ==========================================
 # ResearchAgent documentation and instructions
