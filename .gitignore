@@ -81,6 +81,8 @@ installer-local/
 installer-OneDrive/
 publish-local/
 publish-OneDrive/
+ResearchAgentInstaller.iss
+publish.bat
 
 # ==========================================
 # Logs
