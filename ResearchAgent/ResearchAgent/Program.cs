@@ -9,24 +9,10 @@ var builder = WebApplication.CreateBuilder(args);
 //SQLite database
 
 //Location: Users-AppData-Local
-//var appDataPath = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
-//    "Scientific Research Agent"
-//);
-
-//Location: Documents-MEGA
-//var appDataPath = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile),
-//    "Documents",
-//    "MEGA",
-//    "Moje projekty",
-//    "ResearchAgent"
-//);
-
-//Location: OneDrive
-var appDataPath = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile),
-    "OneDrive - Ústav experimentální medicíny",
-    "Praha2005",
-    "Research Agent"
+var appDataPath = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+    "Scientific Research Agent"
 );
+
 
 Directory.CreateDirectory(appDataPath);
 

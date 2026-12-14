@@ -51,6 +51,7 @@ site-packages/
 .env.*
 !.env.example
 settings.env
+Program_SQL_complete.cs
 
 # ==========================================
 # SQLite / local databases
