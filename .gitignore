@@ -112,7 +112,7 @@ installer/*.exe
 # Other files
 # ==========================================
 
-/GitHub.docx
+GitHub.docx
 ~$*.docx
 ~$*.doc
 
@@ -125,3 +125,4 @@ Development.docx
 How paper selection and statuses work.docx
 Instructions-summary.png
 Instructions-summary_2.png
+Installation instructions.docx
