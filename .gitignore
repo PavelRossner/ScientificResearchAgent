@@ -67,9 +67,9 @@ Program_SQL_complete.cs
 # Application data
 # ==========================================
 
+# Application data directories (local runtime data)
 AppData/
-Data/
-data/
+**/AppData/
 
 # ==========================================
 # Published application
