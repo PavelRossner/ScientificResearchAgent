@@ -930,7 +930,6 @@ function App() {
     const [currentAnalysisId, setCurrentAnalysisId] = useState(null);
     const [analysisType, setAnalysisType] = useState(null);
     const [analysisHistory, setAnalysisHistory] = useState([]);
-    const [isAnalysisHistoryExpanded, setIsAnalysisHistoryExpanded] = useState(true);
     const [showFavoritesOnly, setShowFavoritesOnly] = useState(false);
     const [historyLoading, setHistoryLoading] = useState(false);
     const [showReanalysisConfirmation, setShowReanalysisConfirmation] = useState(false);
@@ -939,6 +938,14 @@ function App() {
     const [showHelp, setShowHelp] = useState(false);
     const [pdfReviewQuestion, setPdfReviewQuestion] = useState("");
     const [pdfReviewFiles, setPdfReviewFiles] = useState([]);
+    const [pdfTargetWords, setPdfTargetWords] = useState("");
+    const [pdfTargetPages, setPdfTargetPages] = useState("10");
+    const [pdfRequiredSections, setPdfRequiredSections] = useState(`Scope and overview
+    Thematic synthesis
+    Comparison and consistency of findings
+    Limitations and evidence gaps
+    Conclusions`
+    );
     const [pdfReviewLoading, setPdfReviewLoading] = useState(false);
     const [pdfReviewError, setPdfReviewError] = useState("");
     const [pdfReviewResult, setPdfReviewResult] = useState(null);
@@ -4380,7 +4387,7 @@ function App() {
                 return "Evidence Assessment";
 
             case "summary":
-                return "Literature Overview";
+                return "Literature Summary";
 
             case "writing":
                 return "Scientific Writing";
@@ -4479,7 +4486,7 @@ function App() {
                     new Date().toISOString(),
                 analysis_type:
                     analysisMode === "summary"
-                        ? "Literature Overview"
+                        ? "Literature Summary"
                         : "Evidence Assessment"
             },
 
@@ -5136,7 +5143,7 @@ function App() {
         const documentTitle =
             question && question.trim()
                 ? `${question.trim()}: a literature summary`
-                : "Literature Overview";
+                : "Literature Summary";
 
         children.push(
             new Paragraph({
@@ -5219,7 +5226,7 @@ function App() {
         // --------------------------------------------------
 
         addSection(
-            "Literature Overview",
+            "Literature Summary",
             review.literature_overview
         );
 
@@ -6462,7 +6469,7 @@ li {
 
     ${escapeHtml(
             analysisMode === "summary"
-                ? "Literature Overview"
+                ? "Literature Summary"
                 : "Evidence Assessment"
         )}
 
@@ -7183,7 +7190,23 @@ ${referencesText}
                 signal: controller.signal,
                 body: JSON.stringify({
                     question: pdfReviewQuestion.trim(),
-                    batches: batchResults.map((item, index) => ({ batch: index + 1, overview: item.overview || "", articles: item.articles || [] })),
+
+                    targetWords: pdfTargetWords.trim()
+                        ? Number(pdfTargetWords)
+                        : null,
+
+                    maxPages: pdfTargetPages.trim()
+                        ? Number(pdfTargetPages)
+                        : null,
+
+                    requiredSections: pdfRequiredSections || "",
+
+                    batches: batchResults.map((item, index) => ({
+                        batch: index + 1,
+                        overview: item.overview || "",
+                        articles: item.articles || []
+                    })),
+
                     articles: allArticles
                 })
             });
@@ -7406,35 +7429,48 @@ ${referencesText}
 
     return (
         <div className="app">
-            {showHelp ? (
 
-                <>
+            {showHelp ? (
+                <div className="help-page">
+
                     <button
                         type="button"
-                        className="app-button"
+                        className="app-button-back"
                         onClick={() => setShowHelp(false)}
                     >
                         ← Back to Research
                     </button>
 
                     <ScientificResearchAgentHelp />
-                </>
 
+                </div>
             ) : (
+
 
                 <>
                     {/* HEADER */}
-                    <header className="header">
-                        <h1>
-                            🔬 Scientific Research Agent
-                        </h1>
+                    <header className="app-header">
+                        <div className="app-header-title">
+                            <span className="app-logo" aria-hidden="true">
+                                <i className="bi bi-journal-text"></i>
+                            </span>
+                            <h1>Scientific Research Agent</h1>
+                        </div>
 
-                        <p>
+                        <p className="app-header-subtitle">
                             Search scientific literature from Zotero and PubMed, critically evaluate the evidence, synthesize knowledge, and more...
                         </p>
-                        <p style={{ marginTop: 10 }}>
-                            Developed by Pavel Rossner, 2026
-                        </p>
+                        <div className="app-header-credits">
+                            <span>
+                                Developed by <strong>Pavel Rossner</strong>
+                            </span>
+                            <span className="credits-separator">·</span>
+                            <span>
+                                Original concept by <strong>Ben Ranš</strong>
+                            </span>
+                            <span className="credits-separator">·</span>
+                            <span className="credits-year">2026</span>
+                        </div>
                     </header>
                     {/* ========================================= */}
                     {/* OPENAI SETTINGS */}
@@ -7453,7 +7489,8 @@ ${referencesText}
                                 }
                             >
                                 <span className="settings-title">
-                                    ⚙️ API Key Settings
+                                    <i className="bi bi-gear" aria-hidden="true"></i>
+                                    API Key Settings
                                 </span>
 
                                 <span className="settings-status">
@@ -7561,7 +7598,9 @@ ${referencesText}
                         <section className="research-task-card">
                             <div className="research-task-card-header">
                                 <div className="research-task-card-icon">
-                                    🔬
+                                    <span className="app-logo" aria-hidden="true">
+                                        <i className="bi bi-journal-text"></i>
+                                    </span>
                                 </div>
 
                                 <div className="research-task-card-title">
@@ -7583,7 +7622,7 @@ ${referencesText}
                                     className="app-button exit-button"
                                     onClick={exitApplication}
                                 >
-                                    ✕
+                                    <i className="bi bi-x-lg" aria-hidden="true"></i>
                                     <span>Exit Application</span>
                                 </button>
                             </div>
@@ -7672,93 +7711,71 @@ ${referencesText}
                         <section className="research-card history-section">
                             <div
                                 className="analysis-history-header"
-                                onClick={() =>
-                                    setHistoryExpanded(
-                                        previous => !previous
-                                    )
-                                }
+                                onClick={() => setHistoryExpanded(previous => !previous)}
+                                role="button"
+                                tabIndex={0}
+                                aria-expanded={historyExpanded}
+                                onKeyDown={event => {
+                                    if (event.key === "Enter" || event.key === " ") {
+                                        event.preventDefault();
+                                        setHistoryExpanded(previous => !previous);
+                                    }
+                                }}
                             >
-                                <div className="section-header">
-
-                                    <div className="section-heading">
-                                        <div className="section-icon">
-                                            📚
-                                        </div>
-
-                                        <div>
-                                            <h2
-                                                style={{
-                                                    margin: "0 0 3px 0",
-                                                    color: "#183b63",
-                                                    fontSize: "18px",
-                                                    fontWeight: "600"
-                                                }}
-                                            >
-                                                Analysis History
-                                                <span
-                                                    className="history-chevron"
-                                                    onClick={() =>
-                                                        setIsAnalysisHistoryExpanded(!isAnalysisHistoryExpanded)
-                                                    }
-                                                >
-                                                    {isAnalysisHistoryExpanded ? "⌃" : "⌄"}
-                                                </span>
-                                            </h2>
-
-                                            <p
-                                                style={{
-                                                    marginTop: 10,
-                                                    fontSize: "13px",
-                                                    color: "#526b86"
-                                                }}
-                                            >
-                                                Previously completed analyses
-                                            </p>
-                                        </div>
-
+                                <div className="analysis-history-title-group">
+                                    <div className="analysis-history-icon">
+                                        <i className="bi bi-clock-history" aria-hidden="true"></i>
                                     </div>
 
-                                    <div className="history-header-actions">
-                                        <button
-                                            className={`app-button ${showFavoritesOnly
-                                                ? "favorites-filter active"
-                                                : "favorites-filter"
-                                                }`}
-                                            style={{ marginBottom: 10 }}
-                                            type="button"
-                                            onClick={(event) => {
-                                                event.stopPropagation();
+                                    <div className="analysis-history-text">
+                                        <h2>
+                                            Analysis History
+                                            <span className="history-chevron">
+                                                {historyExpanded ? "⌃" : "⌄"}
+                                            </span>
+                                        </h2>
 
-                                                setShowFavoritesOnly(
-                                                    !showFavoritesOnly
-                                                );
-                                            }}
-                                            title={
-                                                showFavoritesOnly
-                                                    ? "Show all analyses"
-                                                    : "Show favorite analyses only"
-                                            }
-                                        >
-                                            {showFavoritesOnly
-                                                ? "★ Favorites"
-                                                : "☆ Favorites"}
-                                        </button>
-
-                                        <button
-                                            className="app-button app-button-refresh"
-                                            style={{ marginBottom: 10 }}
-                                            type="button"
-                                            onClick={(event) => {
-                                                event.stopPropagation();
-                                                loadAnalysisHistory();
-                                            }}
-                                            disabled={historyLoading}
-                                        >
-                                            {historyLoading
-                                                ? "Refreshing..."
-                                                : "Refresh"}
-                                        </button>
+                                        <p>Previously completed analyses</p>
                                     </div>
+                                </div>
+
+                                <div className="history-header-actions">
+                                    <button
+                                        className={`app-button ${showFavoritesOnly
+                                            ? "favorites-filter active"
+                                            : "favorites-filter"
+                                            }`}
+                                        type="button"
+                                        onClick={event => {
+                                            event.stopPropagation();
+                                            setShowFavoritesOnly(previous => !previous);
+                                        }}
+                                        title={
+                                            showFavoritesOnly
+                                                ? "Show all analyses"
+                                                : "Show favorite analyses only"
+                                        }
+                                    >
+                                        <>
+                                            <i
+                                                className={`bi ${showFavoritesOnly ? "bi-star-fill" : "bi-star"}`}
+                                                aria-hidden="true"
+                                            ></i>
+                                            Favorites
+                                        </>
+                                    </button>
+
+                                    <button
+                                        className="app-button app-button-refresh"
+                                        type="button"
+                                        onClick={event => {
+                                            event.stopPropagation();
+                                            loadAnalysisHistory();
+                                        }}
+                                        disabled={historyLoading}
+                                    >
+                                        {historyLoading ? "Refreshing..." : "Refresh"}
+                                    </button>
                                 </div>
                             </div>
 
@@ -7850,8 +7867,8 @@ ${referencesText}
                                                     }
                                                 >
                                                     {analysis.isFavorite
-                                                        ? "★"
-                                                        : "☆"}
+                                                        ? <i className="bi bi-star-fill" aria-hidden="true"></i>
+                                                        : <i className="bi bi-star" aria-hidden="true"></i>}
                                                 </button>
 
                                                 <div className="history-actions">
@@ -7894,7 +7911,7 @@ ${referencesText}
                                 <div className="section-heading">
 
                                     <div className="section-icon question-icon">
-                                        ?
+                                        <i className="bi bi-chat-square-text" aria-hidden="true"></i>
                                     </div>
 
                                     <div>
@@ -7945,7 +7962,7 @@ ${referencesText}
                                         onClick={exportAnalysisReport}
                                         disabled={!result}
                                     >
-                                        📄
+                                        <i className="bi bi-file-earmark-text" aria-hidden="true"></i>
                                         <span>Export Report</span>
                                     </button>
 
@@ -7954,7 +7971,7 @@ ${referencesText}
                                         onClick={exportAnalysisJson}
                                         disabled={!result}
                                     >
-                                        💾
+                                        <i className="bi bi-file-earmark-zip" aria-hidden="true"></i>
                                         <span>Export JSON</span>
                                     </button>
 
@@ -8595,6 +8612,75 @@ ${referencesText}
                                     </div>
                                 </div>
                                 <p>{pdfReviewFiles.length} PDF file(s) selected{pdfReviewFiles.length ? `: ${pdfReviewFiles.slice(0, 5).map(f => f.name).join(", ")}${pdfReviewFiles.length > 5 ? " …" : ""}` : "."}</p>
+                                <div className="pdf-writing-settings">
+                                    <h3>Literature overview settings</h3>
+
+                                    <p className="pdf-settings-description">
+                                        Configure the desired length and structure of the final literature overview.
+                                    </p>
+
+                                    <div className="pdf-settings-grid">
+                                        <div className="task-file-field">
+                                            <label
+                                                className="task-field-label"
+                                                htmlFor="pdf-target-words"
+                                            >
+                                                Target words
+                                            </label>
+
+                                            <input
+                                                className="task-field-control"
+                                                id="pdf-target-words"
+                                                type="number"
+                                                min="1"
+                                                value={pdfTargetWords}
+                                                onChange={event => setPdfTargetWords(event.target.value)}
+                                                placeholder="Optional"
+                                                disabled={pdfReviewLoading}
+                                            />
+                                        </div>
+
+                                        <div className="task-file-field">
+                                            <label
+                                                className="task-field-label"
+                                                htmlFor="pdf-target-pages"
+                                            >
+                                                Target pages
+                                            </label>
+
+                                            <input
+                                                className="task-field-control"
+                                                id="pdf-target-pages"
+                                                type="number"
+                                                min="1"
+                                                value={pdfTargetPages}
+                                                onChange={event => setPdfTargetPages(event.target.value)}
+                                                placeholder="Optional"
+                                                disabled={pdfReviewLoading}
+                                            />
+                                        </div>
+                                    </div>
+
+                                    <div className="task-file-field pdf-required-sections">
+                                        <label
+                                            className="task-field-label"
+                                            htmlFor="pdf-required-sections"
+                                        >
+                                            Required sections
+                                        </label>
+
+                                        <textarea
+                                            className="task-field-control"
+                                            id="pdf-required-sections"
+                                            rows={4}
+                                            value={pdfRequiredSections}
+                                            onChange={event => setPdfRequiredSections(event.target.value)}
+                                            disabled={pdfReviewLoading}
+                                        />
+
+                                        <small>Enter each section on a separate line.</small>
+                                    </div>
+                                </div>
                                 <div style={{ display: "flex", gap: 12, alignItems: "center", flexWrap: "wrap", marginTop: 18 }}>
                                     <button type="button" onClick={runPdfLiteratureReview} disabled={pdfReviewLoading}>{pdfReviewLoading ? "Analyzing PDFs…" : "Generate literature overview"}</button>
                                     {pdfReviewLoading && <button type="button" onClick={stopPdfLiteratureReview} style={{ background: "#b91c1c", color: "white", border: "none", borderRadius: 6, padding: "10px 16px", cursor: "pointer" }}>Stop analysis</button>}
@@ -8665,7 +8751,7 @@ ${referencesText}
                         )}
 
 
-                {/* =========================================================
+                        {/* =========================================================
                     RESEARCH TASK / ACTION
                     Visible for all four modules
                 ========================================================= */}
@@ -8687,7 +8773,7 @@ ${referencesText}
                                 >
 
                                     <span className="button-icon">
-                                        🔍
+                                        <i className="bi bi-search" aria-hidden="true"></i>
                                     </span>
 
                                     {analysisMode === "writing"
@@ -8813,7 +8899,10 @@ ${referencesText}
                         {loading && (
                             <div className="loading">
                                 <h2>
-                                    🔬 Scientific analysis in progress
+                                    <span className="app-logo" aria-hidden="true">
+                                        <i className="bi bi-journal-text"></i>
+                                    </span>
+                                    Scientific analysis in progress
                                 </h2>
 
                                 {analysisProgress ? (
@@ -8893,7 +8982,7 @@ ${referencesText}
                                     <div className="grant-generator-header">
                                         <div className="grant-generator-header-main">
                                             <div className="grant-generator-icon">
-                                                ✦
+                                                <i className="bi bi-stars" aria-hidden="true"></i>
                                             </div>
                                             <div>
                                                 <h2
@@ -8945,7 +9034,7 @@ ${referencesText}
                                         <div className="grant-hypothesis-box">
                                             <div className="grant-hypothesis-label">
                                                 <span className="grant-lightbulb">
-                                                    💡
+                                                    <i className="bi bi-lightbulb" aria-hidden="true"></i>
                                                 </span>
 
                                                 <span>
@@ -9190,7 +9279,7 @@ ${referencesText}
                                                 ) : (
                                                     <>
                                                         <span className="grant-button-icon">
-                                                            ✦
+                                                            <i className="bi bi-stars" aria-hidden="true"></i>
                                                         </span>
 
                                                         Generate Grant Proposal
@@ -10224,7 +10313,10 @@ ${referencesText}
                                                                 )
                                                             }
                                                         >
-                                                            🔬 Re-analyze Evidence
+                                                            <span className="app-logo" aria-hidden="true">
+                                                                <i className="bi bi-journal-text"></i>
+                                                            </span>
+                                                            Re-analyze Evidence
                                                         </button>
                                                     </div>
                                                 </div>
@@ -10330,7 +10422,10 @@ ${referencesText}
 
                                                                 }}
                                                             >
-                                                                🔬 Re-analyze{" "}
+                                                                <span className="app-logo" aria-hidden="true">
+                                                                    <i className="bi bi-journal-text"></i>
+                                                                </span>
+                                                                Re-analyze{" "}
                                                                 {
                                                                     getReanalysisPaperCounts(
                                                                         result
@@ -10393,7 +10488,8 @@ ${referencesText}
                                                 {/* ZOTERO */}
                                                 <section className="papers-section">
                                                     <h3>
-                                                        📚 Zotero Papers
+                                                        <i className="bi bi-library" aria-hidden="true"></i>
+                                                        Zotero Papers
                                                         {" "}
                                                         ({result.zotero_papers?.length || 0})
                                                     </h3>
@@ -10603,7 +10699,7 @@ ${referencesText}
                                                                                 {paper.year && (
 
                                                                                     <span>
-                                                                                        📅 {paper.year}
+                                                                                        <i className="bi bi-calendar3" aria-hidden="true"></i> {paper.year}
                                                                                     </span>
 
                                                                                 )}
@@ -10611,7 +10707,7 @@ ${referencesText}
                                                                                 {(paper.journal || paper.publication) && (
 
                                                                                     <span>
-                                                                                        📖 {paper.journal || paper.publication}
+                                                                                        <i className="bi bi-book" aria-hidden="true"></i> {paper.journal || paper.publication}
                                                                                     </span>
 
                                                                                 )}
@@ -10704,7 +10800,7 @@ ${referencesText}
                                                 <section className="papers-section">
 
                                                     <h3>
-                                                        🔎 PubMed Papers
+                                                        PubMed Papers
                                                         {" "}
                                                         ({result.pubmed_papers?.length || 0})
                                                     </h3>
@@ -10950,7 +11046,8 @@ ${referencesText}
                                                                                 {paper.year && (
 
                                                                                     <span>
-                                                                                        📅 {paper.year}
+                                                                                        <i className="bi bi-calendar3" aria-hidden="true"></i>
+                                                                                        {paper.year}
                                                                                     </span>
 
                                                                                 )}

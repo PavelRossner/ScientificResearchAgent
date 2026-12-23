@@ -83,7 +83,6 @@ installer-OneDrive/
 publish-local/
 publish-OneDrive/
 ResearchAgentInstaller.iss
-publish.bat
 
 # ==========================================
 # Logs
@@ -134,3 +133,4 @@ How paper selection and statuses work.docx
 Instructions-summary.png
 Instructions-summary_2.png
 Installation instructions.docx
+Program_SQL_local.cs

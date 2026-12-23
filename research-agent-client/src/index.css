@@ -22,21 +22,6 @@ textarea {
     min-height: 100vh;
 }
 
-.header {
-    background: white;
-    padding: 40px;
-    border-bottom: 1px solid #ddd;
-    text-align: center;
-}
-
-.header h1 {
-    margin: 0 0 15px;
-}
-
-.header p {
-    margin: 0;
-    color: #666;
-}
 
 .content {
     max-width: 1000px;
@@ -172,6 +157,92 @@ textarea {
 }
 
 
+/* ==================================================
+   APPLICATION HEADER
+   ================================================== */
+
+.app-header {
+    text-align: center;
+    padding: 28px 16px 22px;
+    margin-bottom: 20px;
+    background: #ffffff;
+    border-bottom: 1px solid #e2e8f0;
+}
+
+.app-header-title {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 14px;
+    margin-bottom: 10px;
+}
+
+.app-header-title h1 {
+    margin: 0;
+    font-size: 30px;
+    font-weight: 700;
+    color: #263b50;
+    letter-spacing: -0.5px;
+}
+
+.app-logo {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 42px;
+    height: 42px;
+    font-size: 27px;
+    color: #28669b;
+    background: #eef5ff;
+    border-radius: 12px;
+}
+
+.app-header-subtitle {
+    color: #64748b;
+    font-size: 15px;
+    margin: 0 0 12px;
+}
+
+.app-header-credits {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    flex-wrap: wrap;
+    gap: 5px;
+    margin: 0;
+    color: #64748b;
+    font-size: 12px;
+    line-height: 1.7;
+}
+
+.app-header-credits strong {
+    color: #334e68;
+    font-weight: 600;
+}
+
+.credits-separator {
+    color: #94a3b8;
+    padding: 0 3px;
+}
+
+.credits-year {
+    color: #94a3b8;
+    margin-left: 4px;
+}
+
+@media (max-width: 600px) {
+    .app-header-title h1 {
+        font-size: 23px;
+    }
+
+    .app-logo {
+        font-size: 28px;
+    }
+
+    .app-header-subtitle {
+        font-size: 13px;
+    }
+}
 
 
 /* ==================================================
@@ -1288,7 +1359,7 @@ textarea {
 
 
 .reanalyze-button:hover:not(:disabled) {
-    background: #1d4ed8;
+    background: #4f73d4;
     transform: translateY(-1px);
     box-shadow: 0 4px 10px rgba(37, 99, 235, 0.25);
 }
@@ -1611,7 +1682,8 @@ textarea {
 
 
 .question-icon {
-    color: #2563b8;
+    font-size: 23px;
+    color: #28669b;
     background: #edf4ff;
 }
 
@@ -1669,12 +1741,28 @@ textarea {
    EXPORT / APPLICATION ACTIONS
    ========================================== */
 
+/* Consistent toolbar buttons */
+
 .export-actions {
     display: flex;
     align-items: center;
-    gap: 12px;
-    margin-top: 10px;
-    padding: 16px 0;
+    flex-wrap: wrap;
+    gap: 10px;
+}
+
+.export-actions button {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 7px;
+    min-height: 34px;
+    padding: 7px 13px;
+    font-size: 12px;
+    border-radius: 7px;
+}
+
+.export-actions button i {
+    font-size: 14px;
 }
 
 
@@ -2198,7 +2286,8 @@ textarea {
     justify-content: center;
     border-radius: 8px;
     background: #eef5ff;
-    font-size: 18px;
+    font-size: 19px;
+    color: #28669b;
 }
 
 .research-task-card-title h2 {
@@ -2799,8 +2888,8 @@ textarea {
     border: 1px solid #d8dee8;
     border-radius: 10px;
     background: #ffffff;
-    overflow: hidden;
 }
+
 
 /* ----------------------------------------- */
 /* TOGGLE BUTTON */
@@ -4474,4 +4563,113 @@ textarea {
     .help-decision-option {
         padding: 12px;
     }
+}
+
+
+/* Help page — floating Back to Top button */
+.help-back-to-top {
+    position: fixed;
+    right: 28px;
+    bottom: 24px;
+    z-index: 1000;
+
+    padding: 10px 16px;
+    border: 1px solid #c9ddef;
+    border-radius: 7px;
+
+    background: #245a91;
+    color: #ffffff;
+
+    font-size: 14px;
+    font-weight: 600;
+    cursor: pointer;
+
+    box-shadow: 0 2px 8px rgba(0, 0, 0, 0.15);
+    transition: background 0.2s, transform 0.2s;
+}
+
+.help-back-to-top:hover {
+    background: #194f80;
+    transform: translateY(-2px);
+}
+
+@media (max-width: 700px) {
+    .help-back-to-top {
+        right: 16px;
+        bottom: 16px;
+    }
+}
+
+
+
+/* ==================================================
+   SHARED BUTTON FOUNDATION
+   ================================================== */
+
+.app button {
+    font-family: inherit;
+    cursor: pointer;
+    transition:
+        background-color 0.18s ease,
+        border-color 0.18s ease,
+        color 0.18s ease,
+        box-shadow 0.18s ease,
+        transform 0.15s ease;
+}
+
+.app button:focus-visible {
+    outline: none;
+    box-shadow: 0 0 0 3px rgba(40, 102, 155, 0.20);
+}
+
+.app button:disabled {
+    opacity: 0.55;
+    cursor: not-allowed;
+    transform: none;
+}
+
+/* Shared layout for action buttons */
+
+.app .app-button,
+.app .action-button,
+.app .load-button,
+.app .delete-button,
+.app .analyze-button,
+.app .stop-analysis-button,
+.app .grant-generate-button,
+.app .add-paper-button,
+.app .add-paper-search-button,
+.app .add-paper-cancel-button,
+.app .reanalyze-button,
+.app .cancel-reanalysis-button,
+.app .confirm-reanalysis-button,
+.app .paper-add-button,
+.app .add-to-review-button,
+.app .remove-from-review-button,
+.app .restore-to-review-button,
+.app .remove-from-reanalysis-button,
+.app .restore-to-reanalysis-button {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 8px;
+    min-height: 36px;
+    font-family: inherit;
+    font-size: 13px;
+    font-weight: 600;
+    line-height: 1.2;
+    border-radius: 7px;
+}
+
+.app button .bi {
+    font-size: 15px;
+    line-height: 1;
+    flex-shrink: 0;
+}
+
+/* Space between settings icon and title */
+.settings-header-row .settings-title {
+    display: inline-flex;
+    align-items: center;
+    gap: 9px;
 }

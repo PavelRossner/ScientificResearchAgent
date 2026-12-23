@@ -1108,6 +1108,17 @@ async def search_beaver(
                             or paper.get("pmcid")
                             or ""
                         ).strip()
+                        
+                        # ----------------------------------
+                        # MERGE AUTHORS FROM ZOTERO
+                        # ----------------------------------
+                        zotero_authors = extract_zotero_authors(
+                            detailed_item
+                        )
+
+                        if zotero_authors:
+
+                            paper["authors"] = zotero_authors
 
                         # ----------------------------------
                         # MERGE JOURNAL
@@ -1770,9 +1781,11 @@ async def find_requested_papers_in_zotero(
 # --------------------------------------------------
 # READ SELECTED PAPERS
 # --------------------------------------------------
+
 async def extract_evidence(selected_papers):
 
     evidence_package = []
+    failed_papers = []
 
     async with streamable_http_client(
         BEAVER_URL
@@ -1791,7 +1804,6 @@ async def extract_evidence(selected_papers):
             ):
 
                 paper = candidate["paper"]
-
                 attachment = candidate["attachment"]
 
                 attachment_id = attachment.get(
@@ -1807,10 +1819,14 @@ async def extract_evidence(selected_papers):
                     f"\nReading paper {number}/"
                     f"{len(selected_papers)}:"
                 )
-
                 print(f"  {title}")
 
                 try:
+
+                    if not attachment_id:
+                        raise ValueError(
+                            "Missing PDF attachment ID."
+                        )
 
                     result = await session.call_tool(
                         "read_attachment",
@@ -1821,10 +1837,31 @@ async def extract_evidence(selected_papers):
                         }
                     )
 
-                    paper_text = ""
+                    # Collect all returned text
+                    result_text = "\n".join(
+                        content.text
+                        for content in result.content
+                        if hasattr(content, "text")
+                    ).strip()
 
-                    for content in result.content:
-                        paper_text += content.text
+                    # Check for Zotero / Beaver errors
+                    if getattr(result, "isError", False):
+                        raise RuntimeError(
+                            result_text
+                            or "Zotero returned an error while reading the PDF."
+                        )
+
+                    if not result_text:
+                        raise RuntimeError(
+                            "No text was extracted from the PDF."
+                        )
+
+                    if result_text.casefold() == "internal server error":
+                        raise RuntimeError(
+                            "Zotero returned an internal server error."
+                        )
+
+                    paper_text = result_text
 
                     evidence_package.append(
                         {
@@ -1887,15 +1924,42 @@ async def extract_evidence(selected_papers):
                         }
                     )
 
-                    print("  ✓ Evidence extracted")
+                    print(
+                        "  ✓ PDF text extracted successfully"
+                    )
+
+                    print(
+                        f"  Extracted characters: "
+                        f"{len(paper_text):,}"
+                    )
 
                 except Exception as error:
+
+                    failed_papers.append(
+                        f"{title}: {error}"
+                    )
 
                     print(
                         f"  ✗ Could not read paper: {error}"
                     )
 
+    # Do not continue with an incomplete evidence package
+    if failed_papers:
+
+        raise ValueError(
+            "Could not read every selected paper. "
+            "No research analysis was created. "
+            "Failures: "
+            + "; ".join(failed_papers)
+        )
+
+    print(
+        f"\nSuccessfully extracted "
+        f"{len(evidence_package)} papers."
+    )
+
     return evidence_package
+
 
 
 # --------------------------------------------------
@@ -2693,6 +2757,46 @@ def get_paper_id(paper):
         return f"title-{normalize_paper_title(title)}"
 
     return ""
+
+
+# --------------------------------------------------
+# EXTRACT AUTHORS FROM ZOTERO ITEM
+# --------------------------------------------------
+def extract_zotero_authors(item):
+
+    authors = []
+
+    for creator in item.get("creators", []):
+
+        if creator.get("creatorType") != "author":
+            continue
+
+        first_name = (
+            creator.get("firstName") or ""
+        ).strip()
+
+        last_name = (
+            creator.get("lastName") or ""
+        ).strip()
+
+        name = (
+            creator.get("name") or ""
+        ).strip()
+
+        if first_name and last_name:
+            authors.append(
+                f"{last_name}, {first_name}"
+            )
+
+        elif last_name:
+            authors.append(last_name)
+
+        elif name:
+            authors.append(name)
+
+    return authors
+
+
 
 
 # --------------------------------------------------
@@ -4074,7 +4178,6 @@ def enrich_zotero_paper_from_pubmed(paper):
         paper
     )
 
-
 # --------------------------------------------------
 # CRITICAL REVIEWER
 # --------------------------------------------------
@@ -4083,6 +4186,18 @@ def review_evidence(
     query_analysis,
     evidence_package
 ):
+
+    evidence_json = json.dumps(
+        evidence_package,
+        ensure_ascii=False,
+        indent=2
+    )
+
+    query_json = json.dumps(
+        query_analysis,
+        ensure_ascii=False,
+        indent=2
+    )
 
     prompt = f"""
 You are a scientific Critical Reviewer.
@@ -4122,20 +4237,34 @@ Evidence assessment rules:
 - The value of "paper" MUST be the exact title of that paper as provided
   in the retrieved evidence.
 
+- The value of "reference_number" MUST be the reference number
+  assigned to that paper in the evidence package.
+
 - Do not combine multiple papers into one evidence_assessment entry.
 
 - Do not create synthesized evidence groups, categories, collective
   descriptions, or summary labels as entries in "evidence_assessment".
 
-- Only individual, identifiable retrieved papers may be included in
-  "evidence_assessment".
+- Only individual, identifiable retrieved papers may be included
+  in "evidence_assessment".
 
-- Every paper listed in "evidence_assessment" must be traceable to one
-  specific paper title in the provided evidence.
+- Every paper listed in "evidence_assessment" must be traceable to
+  one specific paper title and reference number in the provided evidence.
 
 - If several papers collectively support a conclusion, assess each
-  relevant paper separately rather than creating a combined evidence
-  entry.
+  relevant paper separately rather than creating a combined evidence entry.
+
+Confidence assessment rules:
+
+- "high": Multiple directly relevant studies provide consistent and
+  convincing evidence.
+- "moderate": Evidence is relevant but has limitations, inconsistencies,
+  or incomplete coverage.
+- "low": Evidence is sparse, indirect, inconsistent, or insufficient
+  to answer the question reliably.
+
+- Confidence must reflect the quality, relevance, and consistency
+  of the supplied evidence, not merely the number of papers.
 
 Return ONLY valid JSON in exactly this format:
 
@@ -4144,8 +4273,11 @@ Return ONLY valid JSON in exactly this format:
 
     "overall_confidence": "high / moderate / low",
 
+    "confidence_explanation": "...",
+
     "evidence_assessment": [
         {{
+            "reference_number": 1,
             "paper": "Exact title of one retrieved paper",
             "relevance": "direct / partial / indirect / not relevant",
             "supports": "...",
@@ -4173,24 +4305,50 @@ USER QUESTION
 --------------------------------------------------
 QUERY ANALYSIS
 --------------------------------------------------
-{json.dumps(query_analysis, indent=2)}
+{query_json}
 
 --------------------------------------------------
 EVIDENCE PACKAGE
 --------------------------------------------------
-{json.dumps(evidence_package, indent=2)}
-
+{evidence_json}
 """
+
+    print("\nPreparing critical evidence review...")
+
+    print(
+        f"Number of papers: {len(evidence_package)}"
+    )
+
+    print(
+        f"Evidence text size: {len(evidence_json):,} characters"
+    )
+
+    print(
+        f"Complete prompt size: {len(prompt):,} characters"
+    )
+
     client = get_openai_client()
-    
+
     response = client.responses.create(
         model="gpt-5.6-luna",
         input=prompt
     )
 
-    return json.loads(
-        response.output_text
-    )
+    try:
+
+        return json.loads(
+            response.output_text
+        )
+
+    except json.JSONDecodeError as error:
+
+        raise ValueError(
+            "The AI returned invalid JSON during critical evidence review. "
+            f"Error: {error}. "
+            f"Response excerpt: {response.output_text[:2000]}"
+        ) from error
+
+
 
 
 def summarize_papers(
@@ -4198,6 +4356,18 @@ def summarize_papers(
     query_analysis,
     evidence_package
 ):
+
+    evidence_json = json.dumps(
+        evidence_package,
+        ensure_ascii=False,
+        indent=2
+    )
+
+    query_json = json.dumps(
+        query_analysis,
+        ensure_ascii=False,
+        indent=2
+    )
 
     prompt = f"""
 You are a scientific literature reviewer.
@@ -4300,14 +4470,28 @@ USER QUESTION
 QUERY ANALYSIS
 --------------------------------------------------
 
-{json.dumps(query_analysis, indent=2)}
+{query_json}
 
 --------------------------------------------------
 NUMBERED EVIDENCE PACKAGE
 --------------------------------------------------
 
-{json.dumps(evidence_package, indent=2)}
+{evidence_json}
 """
+
+    print("\nPreparing literature overview...")
+
+    print(
+        f"Number of papers: {len(evidence_package)}"
+    )
+
+    print(
+        f"Evidence text size: {len(evidence_json):,} characters"
+    )
+
+    print(
+        f"Complete prompt size: {len(prompt):,} characters"
+    )
 
     client = get_openai_client()
 
@@ -4316,9 +4500,21 @@ NUMBERED EVIDENCE PACKAGE
         input=prompt
     )
 
-    return json.loads(
-        response.output_text
-    )
+    try:
+
+        return json.loads(
+            response.output_text
+        )
+
+    except json.JSONDecodeError as error:
+
+        raise ValueError(
+            "The AI returned an invalid JSON response "
+            "when generating the literature overview. "
+            f"Error: {error}. "
+            f"Response excerpt: {response.output_text[:2000]}"
+        ) from error
+
 
 
 def normalize_grant_references(

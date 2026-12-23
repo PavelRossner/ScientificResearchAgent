@@ -1,4 +1,173 @@
+import React, { useState } from "react";
 import ReactMarkdown from "react-markdown";
+
+
+function HelpModuleDecisionTree() {
+    const [stage, setStage] = useState("start");
+    const [recommendation, setRecommendation] = useState(null);
+
+    const choose = (module, description, nextStep) => {
+        setRecommendation({ module, description, nextStep });
+        setStage("result");
+    };
+
+    const reset = () => {
+        setStage("start");
+        setRecommendation(null);
+    };
+
+    return (
+        <div className="help-decision-tree">
+            <h2 className="help-decision-title">
+                Which ResearchAgent Module Should I Use?
+            </h2>
+
+            <p className="help-decision-intro">
+                Answer the following questions to identify the module that best matches your research objective.
+            </p>
+
+            {stage === "start" && (
+                <>
+                    <h3 className="help-decision-question">
+                        What do you want to work with?
+                    </h3>
+
+                    <div className="help-decision-options">
+                        <button
+                            type="button"
+                            className="help-decision-option"
+                            onClick={() => choose(
+                                "Local PDF Literature Review",
+                                "Use this module to analyse and synthesize PDF articles stored on your computer. Select a folder or individual PDF files, enter your research question, and configure the length and structure of the overview.",
+                                "Select Local PDF Literature Review from the Research task menu."
+                            )}
+                        >
+                            <span>I have PDF articles on my computer</span>
+                            <span className="help-decision-arrow">→</span>
+                        </button>
+
+                        <button
+                            type="button"
+                            className="help-decision-option"
+                            onClick={() => choose(
+                                "Web of Science Literature Review",
+                                "Use this module to create an abstract-based literature overview from records exported from Web of Science. Export records with Full Record and Abstract fields where possible.",
+                                "Import your RIS, CSV, TXT, or TSV export in the Web of Science Literature Review module."
+                            )}
+                        >
+                            <span>I have an exported Web of Science file</span>
+                            <span className="help-decision-arrow">→</span>
+                        </button>
+
+                        <button
+                            type="button"
+                            className="help-decision-option"
+                            onClick={() => setStage("search")}
+                        >
+                            <span>I want to search or work with scientific literature</span>
+                            <span className="help-decision-arrow">→</span>
+                        </button>
+                    </div>
+                </>
+            )}
+
+            {stage === "search" && (
+                <>
+                    <h3 className="help-decision-question">
+                        What would you like to achieve?
+                    </h3>
+
+                    <div className="help-decision-options">
+                        <button
+                            type="button"
+                            className="help-decision-option"
+                            onClick={() => choose(
+                                "Evidence assessment",
+                                "Evaluate scientific evidence for a specific research question. The module searches PubMed abstracts and/or Zotero full texts and helps identify consistent findings, conflicting results, limitations, and evidence gaps.",
+                                "Choose Evidence assessment and define your research question and search settings."
+                            )}
+                        >
+                            <span>I want to evaluate evidence for a specific research question</span>
+                            <span className="help-decision-arrow">→</span>
+                        </button>
+
+                        <button
+                            type="button"
+                            className="help-decision-option"
+                            onClick={() => choose(
+                                "Literature summary",
+                                "Create an integrated overview of existing scientific knowledge on a topic, based on publications retrieved through PubMed and/or Zotero.",
+                                "Choose Literature summary, enter your topic and purpose, and configure the target length and required sections."
+                            )}
+                        >
+                            <span>I want an overview of existing scientific knowledge on a topic</span>
+                            <span className="help-decision-arrow">→</span>
+                        </button>
+
+                        <button
+                            type="button"
+                            className="help-decision-option"
+                            onClick={() => choose(
+                                "Scientific writing",
+                                "Generate structured scientific text from a research topic and selected publications supplied from Zotero.",
+                                "Choose Scientific writing, define the topic, and select or provide the relevant scientific material."
+                            )}
+                        >
+                            <span>I want to generate structured scientific text based on selected publications</span>
+                            <span className="help-decision-arrow">→</span>
+                        </button>
+
+                        <button
+                            type="button"
+                            className="help-decision-option"
+                            onClick={() => choose(
+                                "Grant Writing Support",
+                                "Develop a structured research proposal from a central hypothesis and supporting scientific source material.",
+                                "Choose Grant Writing Support and provide the central hypothesis, source material, and any grant-specific requirements."
+                            )}
+                        >
+                            <span>I want to develop a research grant proposal</span>
+                            <span className="help-decision-arrow">→</span>
+                        </button>
+                    </div>
+
+                    <button
+                        type="button"
+                        className="help-decision-reset"
+                        onClick={reset}
+                    >
+                        ← Back to first question
+                    </button>
+                </>
+            )}
+
+            {stage === "result" && recommendation && (
+                <div className="help-decision-result">
+                    <div className="help-decision-result-label">
+                        Recommended module
+                    </div>
+
+                    <h3>{recommendation.module}</h3>
+
+                    <p>{recommendation.description}</p>
+
+                    <p>
+                        <strong>Next step:</strong> {recommendation.nextStep}
+                    </p>
+
+                    <button
+                        type="button"
+                        className="help-decision-reset"
+                        onClick={reset}
+                    >
+                        ← Start again
+                    </button>
+                </div>
+            )}
+        </div>
+    );
+}
+
 
 export default function ScientificResearchAgentHelp() {
 
@@ -36,6 +205,35 @@ The API key is used to communicate with the AI service.
 Functions using your Zotero library require **Zotero to be running**.
 
 If Zotero is unavailable, the application will report that the Zotero connection could not be established.
+
+---
+
+# Which ResearchAgent Module Should I Use?
+
+Choose the module that best matches your research objective.
+
+## 1. Do you already have scientific papers or literature records?
+
+- **PDF articles stored on your computer:** Use **Local PDF Literature Review** to analyse and synthesize the selected PDF documents.
+- **An exported Web of Science records file:** Use **Web of Science Literature Review** to generate an abstract-based literature overview.
+
+## 2. Do you want to evaluate scientific evidence for a specific research question?
+
+Use **Evidence assessment**. This module evaluates evidence for a defined research question using a configurable search in PubMed abstracts and/or Zotero full texts.
+
+## 3. Do you want an overview of existing scientific knowledge on a topic?
+
+Use **Literature summary**. This module synthesizes findings from publications retrieved through PubMed and/or Zotero.
+
+## 4. Do you want to generate structured scientific text based on selected publications?
+
+Use **Scientific writing**. This module creates scientific text using a research topic and papers supplied from Zotero.
+
+## 5. Do you want to develop a research grant proposal?
+
+Use **Grant Writing Support**. This module helps develop a structured proposal based on a central hypothesis and supporting scientific source material.
+
+> **Tip:** Evidence Assessment focuses on evaluating evidence for a specific question, whereas Literature Summary provides a broader synthesis of existing knowledge. Scientific Writing uses selected publications to generate structured scientific text, while Grant Writing Support focuses on developing a research project.
 
 ---
 
@@ -209,111 +407,120 @@ Clicking a DOI opens the corresponding DOI page in a new browser tab.
 
 # Local PDF Literature Review
 
-Choose **Local PDF Literature Review** from the **Research task** menu. Enter a research question or topic, then select a folder of PDFs or individual PDF files. Choose **Generate literature overview** to extract available text, summarize articles, and synthesize an overview. Scanned or image-only PDFs require OCR before their text can be analyzed. Review the overview and references, then choose **Export overview to Word (.docx)** if you need a document.
+The **Local PDF Literature Review** module analyzes PDF articles stored on your computer and produces an integrated scientific literature overview. **Zotero is not required.**
+
+## Select PDF files
+
+1. Enter the research question or topic that the overview should address.
+2. Select either a folder containing PDF articles or individual PDF files. You can use either selection method.
+3. Check the list and number of selected files.
+4. Choose **Generate literature overview** to start the analysis.
+
+The application extracts available text from each PDF, creates an article-level analysis, and then synthesizes the analyses into a coherent overview. Scanned or image-only PDFs may require OCR before their text can be extracted reliably.
+
+## Literature overview settings
+
+You can configure the length and structure of the final overview:
+
+- **Target words** sets the desired word limit. When specified, it takes precedence over the page setting.
+- **Target pages** provides an alternative length setting. The application estimates approximately **600 words per page**; the final page count can vary with Word formatting, margins, font size, and spacing.
+- **Required sections** lets you define the headings and their order. Enter one section per line. The synthesis is instructed to follow this structure.
+
+For example, a 10-page target corresponds to approximately 6,000 words. Word/page settings guide the length of the generated text; they do not guarantee an exact number of formatted pages.
+
+## Progress and stopping
+
+During processing, the application displays the current batch and progress percentage. PDF analysis can take some time, particularly when many or large files are selected. Use **Stop analysis** if you need to interrupt a running analysis.
+
+## Evidence and citations
+
+The final overview is a synthesis of the uploaded PDFs and their article-level analyses; it is **not an exhaustive database search**. The text should distinguish findings reported by individual studies from cross-study interpretation, and should not introduce unsupported results or references.
+
+Where source information is available, citations identify the source PDF filename and relevant page number. Review the reference list and check important statements against the original articles.
+
+Choose **Export overview to Word (.docx)** to save the overview and its references.
 
 ---
 
 # Web of Science Literature Review
 
-Choose **Web of Science Literature Review** from the **Research task** menu. If needed, enter your institution's login or proxy URL and choose **Save and open login**. Sign in through your institution, search Web of Science, and export records, ideally with full record and abstract fields. Import a RIS, CSV, TXT, or TSV export, enter the research question or topic, and choose **Generate abstract-based overview**. The overview is based on information in the export, including available abstracts. Review its references and use **Export overview to Word (.docx)** to save it.
+The **Web of Science Literature Review** module creates a structured, abstract-based overview from records exported from Web of Science.
 
-The login URL is saved in this browser for convenience. Research Agent does not request or store your institutional password.
+## Institutional access and export
+
+1. If needed, enter your institution's login or proxy URL and choose **Save and open login**.
+2. Sign in through your institution and search Web of Science.
+3. Export the records, ideally including **Full Record and Abstract** fields.
+4. Import the export file into Research Agent. Supported formats are **RIS, CSV, TXT, and TSV**.
+5. Enter the research question or topic and choose **Generate abstract-based overview**.
+
+The institutional login URL is saved in this browser for convenience. Research Agent does not request or store your institutional password.
+
+## Scope and limitations
+
+The overview is based only on the bibliographic fields and abstracts present in the imported export. Full-text access is not assumed, and the module does not independently retrieve or verify the full text of every record.
+
+The number of imported records and the completeness of their abstracts can affect the result. Interpret conclusions in light of the coverage and completeness of the export.
+
+Review the overview and its numbered references, then choose **Export overview to Word (.docx)** to save it.
 
 ---
 
-# Grant proposal
+# Grant Writing Support
 
-The **Grant proposal** module assists in developing a structured research proposal from a central hypothesis and scientific source material.
+The **Grant Writing Support** module assists in developing a structured research proposal from a central hypothesis and scientific source material.
 
 ## Required information
 
 At minimum, provide:
 
-- **Central hypothesis**
-- **Source text**
+- **Central hypothesis** — the principal, testable hypothesis that the proposed research will address.
+- **Source material** — the scientific background, literature review, preliminary findings, or other text that should form the factual basis of the proposal.
 
-Additional options include:
+The generator is intended to develop the supplied material into a proposal. It should not invent unsupported findings or references.
 
-- proposal length;
-- target words;
-- target pages;
-- required sections.
+## Grant requirements and length
 
-## Central hypothesis
+The optional grant requirements allow you to specify:
 
-Enter the principal scientific hypothesis that the proposed research will investigate.
+- **Target words** — the desired proposal length in words.
+- **Target pages** — an alternative length setting, estimated at approximately **600 words per page**.
+- **Required sections** — the headings required by the grant call, entered one per line.
 
-A clearly formulated and experimentally testable hypothesis generally provides a stronger basis for generating a focused proposal.
+For example, a 10-page target corresponds to approximately 6,000 words. Word/page settings guide the length of the generated proposal; the final number of formatted pages can vary with document layout. If both word and page targets are supplied, the word target is used as the more direct length instruction.
 
-## Target words
+## Proposal generation
 
-Specify the desired approximate proposal length.
+Choose a **Proposal length** setting (for example, **Concise**) and select **Generate Grant Writing Support**. The selected length controls the general level of detail, while the target word/page settings and required sections provide additional constraints.
 
-For example:
+When you specify required sections, the structure requested by the funding call takes precedence over an automatically added standard structure. If no sections are specified, the generator can use an appropriate scientific grant structure.
 
-**Target words: 6,000**
+Depending on the requirements and supplied material, a proposal may include sections such as:
 
-The application first generates the proposal and then expands it toward the requested target length when necessary.
-
-## Target pages
-
-A target page count can also be specified.
-
-The approximate conversion is:
-
-**1 page ≈ 600 words**
-
-For example:
-
-**10 pages ≈ 6,000 words**
-
-## Required sections
-
-You can define your own proposal structure.
-
-For example:
-
-**Introduction**  
-**Specific Aims**  
-**Methods**  
-**Expected Outputs**  
-**Limitations**
-
-The proposal will be reorganized into the requested sections.
-
-## Standard proposal structure
-
-Depending on the selected format, the proposal can include:
-
-- Knowledge Gap
-- Central Hypothesis
-- Specific Aims
-- Research Strategy / Experimental Approach
-- Expected Outcomes
-- Alternative Outcomes and Interpretation
+- Introduction / Scientific background
+- Knowledge gap and rationale
+- Central hypothesis
+- Specific aims
+- Research strategy / Experimental approach
+- Expected outcomes and outputs
+- Alternative outcomes and interpretation
 - Significance / Impact
+
+## Generated proposal and export
+
+The generated proposal is displayed in a separate **Grant Writing Support** result panel. Review the title, headings, paragraphs, and scientific content. Use **Export DOCX** to download the proposal as a Word document for further editing.
 
 ## Citations and references
 
-Grant proposal citations are clickable in the same way as Scientific writing citations.
+Grant Writing Support document citations are clickable where citation links are available. Clicking a citation takes you to the corresponding reference. DOIs in the reference list are clickable and open the corresponding DOI webpage.
 
-For example:
-
-> Microplastic exposure may affect intestinal barrier integrity **[12,15]**.
-
-Clicking a citation takes you to the corresponding reference.
-
-DOIs in the reference list are clickable and open the corresponding DOI webpage.
-
----
+Before using the proposal in a grant application, verify the scientific claims and references against the original sources and ensure that the proposed experiments, methods, and expected outcomes are appropriate for the funding call.
 
 ---
 
 # Analysis History
 
-The **Analysis History** section stores previously completed analyses.
-
-It allows you to return to previous work without repeating the analysis.
+The **Analysis History** section stores previously completed analyses. It allows you to return to previous work without repeating the analysis.
 
 ## Show or hide history
 
@@ -321,13 +528,17 @@ Use the arrow next to **Analysis History** to expand or collapse the history sec
 
 ## Favorites
 
-Use **☆ Favorites** to focus on analyses that have been marked as favorites.
+Use **☆ Favorites** to focus on analyses that have been marked as favorites. The Favorites control filters the history list; select it again to return to all analyses.
 
 ## Refresh
 
 Use **Refresh** to reload the stored analysis history.
 
+Select a previous analysis to reopen its results. Available controls can depend on the type of analysis and the analysis being viewed.
+
 ---
+
+# Reviewing AI-Generated Results
 
 # Reviewing AI-Generated Results
 
@@ -337,11 +548,11 @@ Pay particular attention to:
 
 ## Scientific accuracy
 
-Check whether generated statements accurately represent the scientific evidence.
+Check whether generated statements accurately represent the scientific evidence and whether conclusions are supported by the cited studies.
 
 ## References
 
-Verify that important statements are supported by the cited publication.
+Verify that important statements are supported by the cited publication. Check bibliographic details and DOI links against the original source.
 
 ## Interpretation
 
@@ -359,13 +570,11 @@ Always verify numerical values, sample sizes, concentrations, effect sizes, perc
 
 ## Proposed research
 
-In grant proposals, distinguish clearly between:
+In Grant Writing Support documents, distinguish clearly between:
 
 - existing scientific knowledge;
 - preliminary findings;
 - proposed experiments.
-
----
 
 # Exporting Results
 
@@ -490,15 +699,29 @@ Before submitting or publishing AI-assisted material:
 
                 <div className="help-content">
 
+                    <HelpModuleDecisionTree />
+
                     <ReactMarkdown>
                         {helpContent}
                     </ReactMarkdown>
+
+                    <button
+                        type="button"
+                        className="help-back-to-top"
+                        onClick={() =>
+                            window.scrollTo({
+                                top: 0,
+                                behavior: "smooth"
+                            })
+                        }
+                        aria-label="Scroll to the top of the Help page"
+                        title="Back to top"
+                    >
+                        ↑ Top
+                    </button>
 
                 </div>
 
             </section>
         );
     }
-
-
-    // ==========================================

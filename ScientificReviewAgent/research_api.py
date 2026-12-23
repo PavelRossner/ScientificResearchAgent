@@ -13,6 +13,7 @@ from integrated_research_agent_zotero_pubmed import (
 from pathlib import Path
 from dotenv import load_dotenv
 from fastapi.middleware.cors import CORSMiddleware
+from email.header import decode_header, make_header
 
 import asyncio
 import uuid
@@ -22,6 +23,7 @@ import requests
 import csv
 import io
 import re
+import unicodedata
 
 # --------------------------------------------------
 # CONFIGURE UTF-8 OUTPUT
@@ -149,6 +151,26 @@ def set_progress(
         flush=True
     )
     
+
+# --------------------------------------------------
+# DECODING HELPER
+# --------------------------------------------------
+def decode_upload_filename(filename: str) -> str:
+    """Decode RFC 2047 encoded filenames received in multipart uploads."""
+    if not filename:
+        return "unnamed.pdf"
+
+    try:
+        decoded = str(make_header(decode_header(filename)))
+        return decoded
+    except Exception as exc:
+        print(
+            f"[PDF FILENAME WARNING] Could not decode "
+            f"{filename!r}: {exc}",
+            flush=True
+        )
+        return filename
+
 
 # --------------------------------------------------
 # RESEARCH SUMMARY PROGRESS
@@ -2110,7 +2132,15 @@ async def pdf_literature_review(
     extracted = []
     total_bytes = 0
     for upload in files:
-        name = upload.filename or "unnamed.pdf"
+        raw_name = upload.filename or "unnamed.pdf"
+        name = decode_upload_filename(raw_name)
+
+        print(
+            f"[PDF UPLOAD] Original: {raw_name!r}; "
+            f"Decoded: {name!r}",
+            flush=True
+        )                      
+        
         if not name.lower().endswith(".pdf"):
             continue
         content = await upload.read()
@@ -2119,20 +2149,78 @@ async def pdf_literature_review(
             raise HTTPException(status_code=413, detail=f"{name} exceeds the 25 MB per-file limit.")
         if total_bytes > 100 * 1024 * 1024:
             raise HTTPException(status_code=413, detail="The total upload exceeds the 100 MB limit.")
+
+
         try:
             reader = PdfReader(io.BytesIO(content))
             pages = []
+
             for page in reader.pages:
                 pages.append(page.extract_text() or "")
-            text_content = "\n".join(f"[Page {i + 1}]\n{page}" for i, page in enumerate(pages)).strip()
-            if not text_content:
-                extracted.append({"filename": name, "pages": len(reader.pages), "text": "", "warning": "No extractable text; the PDF may be scanned or image-only."})
-            else:
-                extracted.append({"filename": name, "pages": len(reader.pages), "text": text_content[:24000], "warning": None})
-        except Exception as exc:
-            extracted.append({"filename": name, "pages": 0, "text": "", "warning": f"Could not read PDF: {str(exc)[:250]}"})
 
-    usable = [item for item in extracted if item["text"].strip()]
+            text_content = "\n".join(
+                f"[Page {i + 1}]\n{page}"
+                for i, page in enumerate(pages)
+            ).strip()
+
+            # IMPORTANT: Store successfully extracted PDFs.
+            text_content = "\n".join(
+                f"[Page {i + 1}]\n{page}"
+                for i, page in enumerate(pages)
+            ).strip()
+
+            char_count = len(text_content)
+
+            if text_content:
+                warning = None
+            else:
+                warning = (
+                    "No extractable text was found. "
+                    "The PDF may be scanned or image-only and may require OCR."
+                )
+
+            extracted.append({
+                "filename": name,
+                "pages": len(pages),
+                "text": text_content,
+                "warning": warning
+            })
+
+            print(
+                f"[PDF EXTRACTION] {name}: "
+                f"{len(pages)} pages, "
+                f"{char_count} extracted characters, "
+                f"status={'OK' if text_content else 'NO TEXT'}",
+                flush=True
+            )
+
+        except Exception as exc:
+            extracted.append({
+                "filename": name,
+                "pages": 0,
+                "text": "",
+                "warning": f"Could not read PDF: {str(exc)[:250]}"
+            })
+
+            print(
+                f"[PDF EXTRACTION ERROR] {name}: {exc}",
+                flush=True
+            )
+
+
+        usable = [
+            item for item in extracted
+            if item["text"].strip()
+        ]
+
+        print(
+            f"[PDF EXTRACTION SUMMARY] "
+            f"Received: {len(files)}; "
+            f"Extracted with text: {len(usable)}; "
+            f"Without usable text: {len(extracted) - len(usable)}",
+            flush=True
+        )
+           
     if not usable:
         return {"question": question, "overview": "No extractable PDF text was found. Scanned PDFs require OCR before they can be summarized.", "articles": [{"filename": x["filename"], "pages": x["pages"], "warning": x["warning"]} for x in extracted]}
 
@@ -2146,11 +2234,53 @@ async def pdf_literature_review(
                 client.chat.completions.create,
                 model=model,
                 messages=[
-                    {"role": "system", "content": "You are a careful scientific literature reviewer. Use only the supplied article text. Do not invent details. State when information is unavailable. Preserve author/title details only when explicitly present."},
-                    {"role": "user", "content": f"Research question: {question}\n\nAnalyze this article. Return: (1) bibliographic details identifiable from the text, (2) aim, (3) model/population and methods, (4) principal findings relevant to the question, (5) limitations, (6) relevance to the review. Cite page numbers using the [Page N] markers where possible.\n\nSource file: {article['filename']}\n\nARTICLE TEXT:\n{article['text']}"}
+                    {"role": "system", "content": "You are a careful scientific literature reviewer. Use only the supplied article text. Do not invent details. State when information is unavailable. Preserve author/title details only when explicitly present."},                    
+                    {
+                        "role": "user",
+                        "content": (
+                            f"Research question: {question}\n\n"
+                            "Analyze this article using only its supplied text.\n\n"
+                            "FIRST, provide a bibliographic block using exactly the following "
+                            "labels, each on a separate line. Include only information explicitly "
+                            "available in the article:\n"
+                            "Authors:\n"
+                            "Year:\n"
+                            "Title:\n"
+                            "Journal:\n"
+                            "Volume:\n"
+                            "Issue:\n"
+                            "Pages:\n"
+                            "DOI:\n\n"
+                            "Do not include [Page N] markers in this bibliographic block. "
+                            "Do not invent missing information. Leave unavailable fields empty.\n\n"
+                            "THEN provide:\n"
+                            "1. Aim\n"
+                            "2. Model/population and methods\n"
+                            "3. Principal findings relevant to the research question\n"
+                            "4. Limitations\n"
+                            "5. Relevance to the review\n\n"
+                            "Use the supplied [Page N] markers when citing information in "
+                            "the analytical sections.\n\n"
+                            f"Source file: {article['filename']}\n\n"
+                            f"ARTICLE TEXT:\n{article['text']}"
+                        )
+                    }
                 ],
             )
             article_summaries.append({"filename": article["filename"], "pages": article["pages"], "summary": response.choices[0].message.content or "No summary returned."})
+            
+            print(
+            f"[PDF ARTICLE SUMMARIES] "
+            f"Successfully summarized: {len(article_summaries)} "
+            f"of {len(usable)} usable PDFs",
+            flush=True
+        )
+
+        for article in article_summaries:
+            print(
+                f"[PDF ARTICLE SUMMARY] {article['filename']}",
+                flush=True
+            )
 
         summary_payload = "\n\n".join(f"SOURCE: {a['filename']}\n{a['summary']}" for a in article_summaries)
         final_response = await asyncio.to_thread(
@@ -2158,7 +2288,26 @@ async def pdf_literature_review(
             model=model,
             messages=[
                 {"role": "system", "content": "Write a rigorous narrative literature overview based exclusively on the provided article-level analyses. Cite sources by exact PDF filename and page number when supplied. Separate evidence reported by individual studies from cross-study interpretation. Do not invent citations, results, or bibliographic details. Identify disagreements, limitations, and research gaps."},
-                {"role": "user", "content": f"Research question: {question}\n\nPrepare a structured literature overview with headings: Scope and overview; Thematic synthesis; Comparison and consistency of findings; Limitations and evidence gaps; Conclusions. Add source filenames in citations. Explicitly state that this is a synthesis of the uploaded files, not an exhaustive database search.\n\nARTICLE ANALYSES:\n{summary_payload}"}
+                {
+                "role": "user",
+                "content": (
+                    f"Research question: {question}\n\n"
+                    "Prepare a structured preliminary literature overview of this batch. "
+                    "Use appropriate scientific headings and synthesize the findings "
+                    "from the supplied article analyses. "
+                    "based exclusively on the supplied article analyses. "
+                    "Synthesize findings across studies rather than simply "
+                    "repeating the individual article summaries. "
+                    "Compare consistent and conflicting findings, discuss "
+                    "limitations and evidence gaps, and distinguish direct "
+                    "experimental evidence from interpretation. "
+                    "Add source filenames and page numbers in citations where available. "
+                    "Do not invent results, references, or unsupported conclusions. "
+                    "Explicitly state that this is a synthesis of uploaded PDFs, "
+                    "not an exhaustive database search.\n\n"
+                    f"ARTICLE ANALYSES:\n{summary_payload}"
+                )
+            }
             ],
         )
         return {
@@ -2180,46 +2329,140 @@ async def synthesize_pdf_literature_review(request: dict):
     question = str(request.get("question") or "").strip()
     batches = request.get("batches") or []
     articles = request.get("articles") or []
+    
+    target_words = request.get("targetWords")
+    max_pages = request.get("maxPages")
+    required_sections = str(
+        request.get("requiredSections") or ""
+    ).strip()
+
+    length_instruction = ""
+
+    if target_words:
+        target_words = int(target_words)
+    elif max_pages:
+        max_pages = int(max_pages)
+        target_words = max_pages * 400
+
+    if target_words:
+        length_instruction = (
+            f"Target approximately {target_words:,} words. "
+            f"Treat {target_words:,} words as a strict maximum. "
+            "Do not exceed this limit. Prioritize the most relevant "
+            "scientific findings."
+        )
+
+    if required_sections:
+        section_instruction = (
+            "Use exactly the following main section headings, "
+            "in the specified order. Do not add other main headings:\n"
+            f"{required_sections}\n"
+        )
+    else:
+        section_instruction = (
+            "Use an appropriate scientific literature review structure."
+        )
 
     if not question:
         raise HTTPException(status_code=400, detail="Please provide a research question.")
     if not isinstance(batches, list) or not batches:
         raise HTTPException(status_code=400, detail="No PDF batch results were supplied for synthesis.")
 
-    # Use the per-batch overviews and article-level summaries as the evidence base.
+
+    # --------------------------------------------------
+    # BUILD SYNTHESIS EVIDENCE
+    # --------------------------------------------------
+
+    # Individual article analyses are the authoritative
+    # evidence. Batch overviews are used only as a fallback.
+
+    source_articles = (
+        articles if isinstance(articles, list) and articles
+        else [
+            article
+            for batch in batches
+            if isinstance(batch, dict)
+            for article in (batch.get("articles") or [])
+        ]
+    )
+
     evidence_parts = []
-    for index, batch in enumerate(batches, start=1):
-        if not isinstance(batch, dict):
+    seen = set()
+    article_count = 0
+
+    for item in source_articles:
+
+        if not isinstance(item, dict):
             continue
-        overview = str(batch.get("overview") or "").strip()
-        if overview:
-            evidence_parts.append(f"BATCH {batch.get('batch', index)} OVERVIEW:\n{overview}")
-        batch_articles = batch.get("articles") or []
-        for article in batch_articles:
-            if isinstance(article, dict) and article.get("summary"):
+
+        summary = str(item.get("summary") or "").strip()
+        filename = str(item.get("filename") or "Unknown PDF").strip()
+
+        if not summary:
+            print(
+                f"[PDF SYNTHESIS WARNING] "
+                f"No article summary: {filename}",
+                flush=True
+            )
+            continue
+
+        key = (filename.lower(), summary)
+
+        if key in seen:
+            continue
+
+        seen.add(key)
+        article_count += 1
+
+        evidence_parts.append(
+            f"SOURCE NUMBER: {article_count}\n"
+            f"SOURCE FILE: {filename}\n"
+            f"PAGES: {item.get('pages', 'not specified')}\n"
+            f"ARTICLE ANALYSIS:\n{summary}"
+        )
+
+    # Use batch overviews only when individual article
+    # analyses are not available.
+    if article_count == 0:
+
+        for index, batch in enumerate(batches, start=1):
+
+            if not isinstance(batch, dict):
+                continue
+
+            overview = str(batch.get("overview") or "").strip()
+
+            if overview:
                 evidence_parts.append(
-                    f"SOURCE FILE: {article.get('filename', 'Unknown PDF')}\n"
-                    f"PAGES: {article.get('pages', 'not specified')}\n"
-                    f"ARTICLE ANALYSIS: {article.get('summary')}"
+                    f"BATCH {batch.get('batch', index)} OVERVIEW:\n"
+                    f"{overview}"
                 )
 
-    # Some frontend versions send all articles separately; include their summaries too,
-    # while avoiding duplicate summaries already present in batch payloads.
-    seen = set()
-    for item in articles if isinstance(articles, list) else []:
-        if not isinstance(item, dict) or not item.get("summary"):
-            continue
-        key = (str(item.get("filename", "")), str(item.get("summary", "")))
-        if key not in seen:
-            seen.add(key)
-            evidence_parts.append(
-                f"SOURCE FILE: {item.get('filename', 'Unknown PDF')}\n"
-                f"PAGES: {item.get('pages', 'not specified')}\n"
-                f"ARTICLE ANALYSIS: {item.get('summary')}"
-            )
-
     if not evidence_parts:
-        raise HTTPException(status_code=400, detail="The PDF batches contained no overview text or article summaries to synthesize.")
+        raise HTTPException(
+            status_code=400,
+            detail="No usable PDF article analyses or batch overviews were supplied."
+        )
+
+    print(
+        f"[PDF SYNTHESIS] "
+        f"Article analyses included: {article_count}",
+        flush=True
+    )
+
+    evidence = "\n\n---\n\n".join(evidence_parts)
+
+    # Never silently truncate the evidence.
+    if len(evidence) > 100000:
+        raise HTTPException(
+            status_code=413,
+            detail=(
+                f"The combined article analyses contain {len(evidence):,} "
+                "characters, exceeding the current 100,000-character "
+                "synthesis limit. Reduce the number of PDFs or process "
+                "them in smaller batches."
+            )
+        )
 
     try:
         from integrated_research_agent_zotero_pubmed import get_openai_client
@@ -2231,26 +2474,50 @@ async def synthesize_pdf_literature_review(request: dict):
         response = await asyncio.to_thread(
             client.chat.completions.create,
             model=model,
+            max_completion_tokens=10000,
             messages=[
                 {
                     "role": "system",
                     "content": (
-                        "You are a careful scientific literature reviewer. Synthesize only the supplied "
-                        "batch overviews and article analyses. Do not invent findings, citations, authors, "
-                        "or bibliographic details. Distinguish reported evidence from interpretation, "
-                        "identify agreement and disagreement, limitations, and evidence gaps. Cite sources "
-                        "using exact PDF filenames and page numbers when available."
-                    ),
+                        "You are an expert scientific literature reviewer. "
+                        "Prepare a comprehensive, detailed and critically balanced "
+                        "narrative literature overview using exclusively the supplied "
+                        "article analyses. "
+                        "Follow the user's requested section structure STRICTLY. "
+                        "Use exactly the requested main section headings, in the "
+                        "specified order. Do not introduce additional main sections "
+                        "or headings that were not requested. "
+                        "Discuss limitations, disagreements, methodological differences "
+                        "and research gaps within the requested sections rather than "
+                        "creating separate sections for them. "
+                        "Consider all supplied articles and integrate their findings "
+                        "rather than producing a sequence of short individual summaries. "
+                        "Distinguish direct experimental evidence from interpretation. "
+                        "Do not invent findings, citations, authors or bibliographic details. "
+                        "Cite sources using the supplied source numbers."
+                    )
                 },
                 {
                     "role": "user",
                     "content": (
-                        f"Research question: {question}\n\nPrepare one coherent literature overview across all uploaded PDFs, "
-                        "not separate summaries by batch. Use headings: Scope and overview; Thematic synthesis; "
-                        "Comparison and consistency of findings; Limitations and evidence gaps; Conclusions. "
-                        "State that the review is based on the supplied PDFs and is not an exhaustive database search.\n\n"
-                        f"BATCH EVIDENCE:\n{evidence}"
-                    ),
+                        f"Research question: {question}\n\n"
+
+                        f"{length_instruction}\n\n"
+                        f"{section_instruction}\n\n"
+
+                        "IMPORTANT REQUIREMENTS:\n"
+                        "1. The specified word limit is a strict maximum. Do not exceed it.\n"
+                        "2. Follow the requested section headings exactly and in the specified order. "
+                        "Do not introduce additional main sections.\n"
+                        "3. Allocate the available words across the requested sections, "
+                        "giving appropriate space to the most important scientific findings.\n"
+                        "4. Prepare a substantial, integrated scientific narrative, "
+                        "not a brief executive summary.\n"
+                        "5. Do not sacrifice scientific accuracy or invent findings "
+                        "merely to reach the target length.\n\n"
+
+                        f"ARTICLE ANALYSES:\n{evidence}"
+                    )
                 },
             ],
         )
@@ -2297,17 +2564,235 @@ def _parse_ris_records(text: str):
     return records
 
 
+def _parse_wos_tagged_records(text: str):
+    """Parse native Web of Science tagged export files."""
+        # Detect tab-delimited Web of Science exports.
+    text = text.lstrip("\ufeff")
+    first_line = text.splitlines()[0] if text.splitlines() else ""
+
+    if "\t" in first_line and "PT" in first_line.split("\t"):
+        import csv
+        import io
+
+        records = []
+
+        reader = csv.DictReader(
+            io.StringIO(text),
+            delimiter="\t"
+        )
+
+        for row in reader:
+            # Only process actual publication records.
+            if row.get("PT", "").strip() not in ("J", "B", "S"):
+                continue
+
+            title = (row.get("TI") or "").strip()
+
+            if not title:
+                continue
+
+            # Prefer full author names (AF), falling back to AU.
+            authors = (
+                row.get("AF")
+                or row.get("AU")
+                or ""
+            ).strip()
+
+            record = {
+                "authors": authors,
+                "title": title,
+                "journal": (
+                    row.get("SO")
+                    or row.get("JI")
+                    or ""
+                ).strip(),
+                "year": (row.get("PY") or "").strip(),
+                "doi": (
+                    row.get("DI")
+                    or row.get("DO")
+                    or ""
+                ).strip(),
+                "abstract": (row.get("AB") or "").strip(),
+                "accession_number": (row.get("UT") or "").strip(),
+                "volume": (row.get("VL") or "").strip(),
+                "issue": (row.get("IS") or "").strip(),
+                "start_page": (row.get("BP") or "").strip(),
+                "end_page": (row.get("EP") or "").strip(),
+                "keywords": (row.get("DE") or "").strip(),
+                "keywords_plus": (row.get("ID") or "").strip(),
+            }
+
+            records.append(record)
+
+        print(
+            f"[WOS IMPORT] Tab-delimited format: "
+            f"{len(records)} records recognized",
+            flush=True
+        )
+
+        return records
+
+    records = []
+    current = {}
+    current_tag = None
+
+    # Tags mapped to the internal record fields.
+    mapping = {
+        "AU": "authors",
+        "AF": "authors",
+        "TI": "title",
+        "SO": "journal",
+        "JI": "journal",
+        "PY": "year",
+        "DI": "doi",
+        "DO": "doi",
+        "AB": "abstract",
+        "UT": "accession_number",
+        "VL": "volume",
+        "IS": "issue",
+        "BP": "start_page",
+        "EP": "end_page",
+        "DE": "keywords",
+        "ID": "keywords_plus",
+    }
+
+    multi_value_tags = {"AU", "AF", "DE", "ID"}
+
+    def finish_record():
+        nonlocal current
+
+        if current.get("title"):
+            records.append(current)
+
+        current = {}
+
+    for line in text.splitlines():
+
+        # Start of a new record.
+        if line.startswith("PT "):
+            if current:
+                finish_record()
+
+            current_tag = "PT"
+            continue
+
+        # End of a record.
+        if line.startswith("ER"):
+            finish_record()
+            current_tag = None
+            continue
+
+        # End of the complete export.
+        if line.startswith("EF"):
+            break
+
+        # Standard two-character WoS field.
+        match = re.match(r"^([A-Z0-9]{2})\s+(.*)$", line)
+
+        if match:
+            tag, value = match.groups()
+            current_tag = tag
+
+            if tag not in mapping or not value.strip():
+                continue
+
+            field = mapping[tag]
+            value = value.strip()
+
+            if field in multi_value_tags:
+                current.setdefault(field, []).append(value)
+            else:
+                current[field] = value
+
+        # Continuation line: append to the preceding field.
+        elif line[:1].isspace() and current_tag in mapping:
+            field = mapping[current_tag]
+            value = line.strip()
+
+            if value:
+                if field in multi_value_tags:
+                    values = current.get(field, [])
+                    if values:
+                        values[-1] += " " + value
+                elif current.get(field):
+                    current[field] += " " + value
+
+    if current:
+        finish_record()
+
+    # Combine multiple author entries into one string.
+    for record in records:
+        if isinstance(record.get("authors"), list):
+            record["authors"] = "; ".join(record["authors"])
+
+        if isinstance(record.get("keywords"), list):
+            record["keywords"] = "; ".join(record["keywords"])
+
+        if isinstance(record.get("keywords_plus"), list):
+            record["keywords_plus"] = "; ".join(record["keywords_plus"])
+
+    return records
+
+
 def _parse_wos_export(filename: str, content: bytes):
-    text = content.decode("utf-8-sig", errors="replace")
-    if filename.lower().endswith(".ris") or re.search(r"^TY  -", text, re.M):
-        return _parse_ris_records(text)
+
+    # Decode the uploaded file.
+    if content.startswith((b"\xff\xfe", b"\xfe\xff")):
+        text = content.decode("utf-16", errors="replace")
+    else:
+        text = content.decode("utf-8-sig", errors="replace")
+
+    # Native Web of Science tagged format.
+    if (
+        re.search(r"^FN\s+", text, re.M)
+        or re.search(r"^VR\s+", text, re.M)
+        or re.search(r"^PT\s+[A-Z]", text, re.M)
+    ):
+        records = _parse_wos_tagged_records(text)
+
+        print(
+            f"[WOS IMPORT] Tagged TXT format: "
+            f"{len(records)} records recognized",
+            flush=True
+        )
+
+        return records
+
+    # RIS format.
+    if (
+        filename.lower().endswith(".ris")
+        or re.search(r"^TY  -", text, re.M)
+    ):
+        records = _parse_ris_records(text)
+
+        print(
+            f"[WOS IMPORT] RIS format: "
+            f"{len(records)} records recognized",
+            flush=True
+        )
+
+        return records
+
+    # CSV / TSV / other delimited exports.
     sample = text[:4096]
+
     try:
-        dialect = csv.Sniffer().sniff(sample, delimiters=",\t;")
+        dialect = csv.Sniffer().sniff(
+            sample,
+            delimiters=",\t;"
+        )
     except csv.Error:
         dialect = csv.excel
-    rows = list(csv.DictReader(io.StringIO(text), dialect=dialect))
+
+    rows = list(
+        csv.DictReader(
+            io.StringIO(text),
+            dialect=dialect
+        )
+    )
+
     records = []
+
     aliases = {
         "title": ["title", "article title", "ti"],
         "authors": ["authors", "author", "au"],
@@ -2317,17 +2802,34 @@ def _parse_wos_export(filename: str, content: bytes):
         "abstract": ["abstract", "ab"],
         "url": ["url", "link"]
     }
+
     for row in rows:
-        normalized = {str(k or "").strip().lower(): (v or "").strip() for k, v in row.items()}
+
+        normalized = {
+            str(k or "").strip().lower():
+            (v or "").strip()
+            for k, v in row.items()
+        }
+
         record = {}
+
         for target, names in aliases.items():
             for name in names:
                 if normalized.get(name):
                     record[target] = normalized[name]
                     break
+
         if record.get("title"):
             records.append(record)
+
+    print(
+        f"[WOS IMPORT] Delimited format: "
+        f"{len(records)} records recognized",
+        flush=True
+    )
+
     return records
+
 
 
 @app.post("/wos-import-review")
@@ -2345,7 +2847,21 @@ async def wos_import_review(
         raise HTTPException(status_code=413, detail="The export file exceeds the 20 MB limit.")
     records = _parse_wos_export(filename, content)
     if not records:
-        raise HTTPException(status_code=400, detail="No records were recognized. Export full records or records with title and abstract from Web of Science, in CSV or RIS format.")
+        print(
+            f"[WOS IMPORT ERROR] No records recognized. "
+            f"Filename: {filename}; "
+            f"Size: {len(content)} bytes",
+            flush=True
+        )
+
+        raise HTTPException(
+            status_code=400,
+            detail=(
+                "No Web of Science records were recognized. "
+                "Please export records using the Full Record option "
+                "in Web of Science, preferably in tagged TXT or RIS format."
+            )
+        )
     records = records[:250]
     records_with_abstracts = [r for r in records if r.get("abstract")]
     try:
