@@ -52,6 +52,7 @@ site-packages/
 !.env.example
 settings.env
 Program_SQL_complete.cs
+Program_SQL_local.cs
 
 # ==========================================
 # SQLite / local databases
@@ -122,6 +123,7 @@ GitHub.docx
 ~$*.docx
 ~$*.doc
 _Papers
+_Pomocne/
 
 # ==========================================
 # ResearchAgent documentation and instructions
@@ -132,5 +134,4 @@ Development.docx
 How paper selection and statuses work.docx
 Instructions-summary.png
 Instructions-summary_2.png
-Installation instructions.docx
-Program_SQL_local.cs
+Installation instructions.doc
