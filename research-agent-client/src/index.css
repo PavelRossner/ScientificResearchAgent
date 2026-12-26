@@ -1021,10 +1021,24 @@ textarea {
 .paper-metadata {
     display: flex;
     flex-wrap: wrap;
-    gap: 15px;
+    align-items: center;
+    column-gap: 18px;
+    row-gap: 8px;
     margin: 10px 0;
     font-size: 14px;
     color: #666;
+}
+
+.paper-metadata-item {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    min-width: 0;
+    line-height: 1.5;
+}
+
+.paper-metadata-journal {
+    overflow-wrap: anywhere;
 }
 
 .matched-queries {
@@ -2633,6 +2647,10 @@ textarea {
     color: #666;
 }
 
+.history-details .history-status {
+    flex-basis: 100%;
+}
+
 .history-actions {
     display: flex;
     flex-direction: row;
@@ -3018,28 +3036,34 @@ textarea {
     flex-shrink: 0;
 }
 
-/* Web of Science literature overview headings */
-.wos-results h1 {
-    font-size: 1.25rem;
-    font-weight: 600;
-    margin-top: 20px;
-    margin-bottom: 12px;
+/* Web of Science literature overview */
+.results table {
+    width: 100%;
+    border-collapse: collapse;
+    margin: 16px 0 22px;
+    font-size: 14px;
 }
 
-.wos-results h2 {
-    font-size: 1.15rem;
-    font-weight: 600;
-    margin-top: 22px;
-    margin-bottom: 12px;
+.results th,
+.results td {
+    border: 1px solid #dbe3ee;
+    padding: 9px 12px;
+    text-align: left;
+    vertical-align: top;
 }
 
-.wos-results h3 {
-    font-size: 1.15rem;
+.results th {
+    background: #f1f5f9;
     font-weight: 600;
-    margin-top: 18px;
-    margin-bottom: 10px;
 }
 
+.results tbody tr:nth-child(even) {
+    background: #f8fafc;
+}
+
+.results table a {
+    white-space: nowrap;
+}
 
 
 /* ========================================================= */

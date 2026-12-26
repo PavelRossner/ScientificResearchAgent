@@ -8,7 +8,8 @@ from integrated_research_agent_zotero_pubmed import (
     extract_writing_papers,
     analyze_papers_for_writing,
     synthesize_research_summary,
-    find_requested_papers_in_zotero
+    find_requested_papers_in_zotero,
+    APIConnectionError
 )
 from pathlib import Path
 from dotenv import load_dotenv
@@ -19,11 +20,19 @@ import asyncio
 import uuid
 import os
 import sys
+import logging
 import requests
 import csv
 import io
 import re
 import unicodedata
+
+
+# --------------------------------------------------
+# APPLICATION LOGGER
+# --------------------------------------------------
+
+logger = logging.getLogger("ScientificResearchAgent")
 
 # --------------------------------------------------
 # CONFIGURE UTF-8 OUTPUT
@@ -758,19 +767,47 @@ async def run_grant_proposal_job(
 
     except Exception as error:
 
-        print(
-            f"[GRANT PROPOSAL ERROR] "
-            f"{job_id}: {error}",
-            flush=True
+        # ------------------------------------------
+        # CREATE ERROR IDENTIFIER
+        # ------------------------------------------
+
+        error_id = str(uuid.uuid4())[:8]
+
+        # ------------------------------------------
+        # LOG FULL TECHNICAL ERROR
+        # ------------------------------------------
+
+        logger.exception(
+            "Grant proposal generation failed | "
+            "Job ID: %s | Error ID: %s",
+            job_id,
+            error_id
         )
+
+        # ------------------------------------------
+        # USER-FRIENDLY ERROR MESSAGE
+        # ------------------------------------------
+
+        user_message = (
+            "The grant proposal could not be generated "
+            "because an unexpected error occurred. "
+            "Please try again. If the problem persists, "
+            "contact the administrator and provide the "
+            f"error reference: {error_id}."
+        )
+
+        # ------------------------------------------
+        # UPDATE JOB STATUS
+        # ------------------------------------------
 
         set_grant_proposal_progress(
             job_id,
             "error",
-            "Grant proposal generation failed.",
+            user_message,
             percent=0,
             completed=True,
-            error=str(error)
+            error=user_message,
+            error_id=error_id
         )
         
         
@@ -1224,20 +1261,136 @@ async def run_analysis_job(
 
     except Exception as error:
 
-        print(
-            f"\nAnalysis job failed: {error}",
-            flush=True
+        # ------------------------------------------
+        # CREATE ERROR IDENTIFIER
+        # ------------------------------------------
+
+        error_id = str(uuid.uuid4())[:8]
+
+        # ------------------------------------------
+        # LOG FULL TECHNICAL ERROR
+        # ------------------------------------------
+
+        logger.exception(
+            "Scientific analysis failed | "
+            "Job ID: %s | Error ID: %s",
+            job_id,
+            error_id
         )
+
+        # ------------------------------------------
+        # IDENTIFY THE TYPE OF ERROR
+        # ------------------------------------------
+
+        error_details = []
+
+        def collect_exception_details(current_error):
+
+            if current_error is None:
+                return
+
+            error_details.append(str(current_error))
+
+            # Handle nested ExceptionGroups
+            if isinstance(current_error, BaseExceptionGroup):
+
+                for nested_error in current_error.exceptions:
+                    collect_exception_details(nested_error)
+
+            # Handle normal exception chains
+            if current_error.__cause__ is not None:
+                collect_exception_details(
+                    current_error.__cause__
+                )
+
+            elif current_error.__context__ is not None:
+                collect_exception_details(
+                    current_error.__context__
+                )
+
+
+        collect_exception_details(error)
+
+        error_text = " ".join(error_details).lower()
+
+        # ------------------------------------------
+        # USER-FRIENDLY ERROR MESSAGE
+        # ------------------------------------------
+
+        if "beaver" in error_text:
+
+            user_message = (
+                "The Beaver integration for Zotero is unavailable. "
+                "Please make sure Zotero is running and Beaver is enabled, "
+                "then try again."
+            )
+
+        elif (
+            isinstance(error, RuntimeError)
+            and "zotero" in error_text
+        ) or (
+            "127.0.0.1:23119" in error_text
+            or "localhost:23119" in error_text
+        ):
+            user_message = (
+                "Zotero is not running or its local API is unavailable. "
+                "Please start Zotero and make sure its local API is "
+                "accessible, then try again."
+            )
+            
+        elif (
+            isinstance(error, RuntimeError)
+            and "pubmed" in error_text
+        ):
+
+            user_message = str(error)
+            
+        elif isinstance(error, APIConnectionError):
+
+            user_message = (
+                "The application could not connect to the OpenAI API. "
+                "Please check your internet connection and network settings, "
+                "then try again."
+            )
+
+        elif isinstance(error, requests.exceptions.ConnectionError):
+
+            user_message = (
+                "The application could not connect to an external service. "
+                "Please check your internet connection and try again."
+            )
+
+        else:
+
+            user_message = (
+                "The scientific analysis could not be completed "
+                "because an unexpected error occurred. "
+                "Please try again. If the problem persists, "
+                "contact the administrator and provide the "
+                f"error reference: {error_id}."
+            )
+
+        # ------------------------------------------
+        # UPDATE JOB STATUS
+        # ------------------------------------------
 
         analysis_progress[job_id] = {
 
             "stage": "error",
-            "message": str(error),
+
+            "message": user_message,
+
             "current": None,
+
             "total": None,
+
             "percent": 0,
+
             "completed": True,
-            "error": str(error)
+
+            "error": user_message,
+
+            "error_id": error_id
         }
 
 
@@ -1546,27 +1699,71 @@ async def run_research_summary_job(
 
     except Exception as error:
 
-        real_error = get_real_exception_message(
-            error
+        # --------------------------------------
+        # CREATE ERROR IDENTIFIER
+        # --------------------------------------
+
+        error_id = str(uuid.uuid4())[:8]
+
+        # --------------------------------------
+        # LOG FULL TECHNICAL ERROR
+        # --------------------------------------
+
+        logger.exception(
+            "Research summary failed | "
+            "Job ID: %s | Error ID: %s",
+            job_id,
+            error_id
         )
 
-        print(
-            f"\nResearch summary job failed: "
-            f"{real_error}",
-            flush=True
-        )
+        # --------------------------------------
+        # USER-FRIENDLY ERROR MESSAGE
+        # --------------------------------------
+
+        if isinstance(error, RuntimeError) and "Zotero" in str(error):
+
+            user_message = (
+                "Zotero is not running or its local API is unavailable. "
+                "Please start Zotero and try again."
+            )
+
+        elif isinstance(error, ValueError):
+
+            user_message = str(error)
+
+        else:
+
+            user_message = (
+                "The research summary could not be completed "
+                "because an unexpected error occurred. "
+                "Please try again. If the problem persists, "
+                "contact the administrator and provide the "
+                f"error reference: {error_id}."
+            )
+
+        # --------------------------------------
+        # UPDATE JOB STATUS
+        # --------------------------------------
 
         research_summary_progress[job_id] = {
 
             "stage": "error",
-            "message": real_error,
-            "current": None,
-            "total": None,
-            "percent": 0,
-            "completed": True,
-            "error": real_error
-        }
 
+            "message": user_message,
+
+            "current": None,
+
+            "total": None,
+
+            "percent": 0,
+
+            "completed": True,
+
+            "error": user_message,
+
+            "error_id": error_id
+        }
+        
     # ------------------------------------------
     # CLEANUP
     # ------------------------------------------
@@ -1721,23 +1918,46 @@ async def run_reanalysis_job(
 
     except Exception as error:
 
-        print(
-            f"\nRe-analysis failed: {error}",
-            flush=True
+        # ------------------------------------------
+        # CREATE ERROR IDENTIFIER
+        # ------------------------------------------
+
+        error_id = str(uuid.uuid4())[:8]
+
+        # ------------------------------------------
+        # LOG FULL TECHNICAL ERROR
+        # ------------------------------------------
+
+        logger.exception(
+            "Scientific re-analysis failed | "
+            "Job ID: %s | Error ID: %s",
+            job_id,
+            error_id
         )
+
+        # ------------------------------------------
+        # USER-FRIENDLY ERROR MESSAGE
+        # ------------------------------------------
+
+        user_message = (
+            "The scientific re-analysis could not be completed "
+            "because an unexpected error occurred. "
+            "Please try again. If the problem persists, "
+            "contact the administrator and provide the "
+            f"error reference: {error_id}."
+        )
+
+        # ------------------------------------------
+        # UPDATE JOB STATUS
+        # ------------------------------------------
 
         set_progress(
             job_id,
             "error",
-            "Re-analysis failed",
+            user_message,
             percent=0,
             completed=True,
-            error=str(error)
-        )
-
-        print(
-            f"[PROGRESS ERROR] {error}",
-            flush=True
+            error=user_message
         )
 
     # ----------------------------------------------
@@ -2287,7 +2507,26 @@ async def pdf_literature_review(
             client.chat.completions.create,
             model=model,
             messages=[
-                {"role": "system", "content": "Write a rigorous narrative literature overview based exclusively on the provided article-level analyses. Cite sources by exact PDF filename and page number when supplied. Separate evidence reported by individual studies from cross-study interpretation. Do not invent citations, results, or bibliographic details. Identify disagreements, limitations, and research gaps."},
+                {
+                "role": "system",
+                "content": (
+                    "Write a rigorous scientific literature overview based exclusively "
+                    "on the supplied article-level analyses. "
+
+                    "CITATION REQUIREMENTS:\n"
+                    "1. Cite study-specific findings using numbered in-text citations "
+                    "in square brackets, e.g. [1], [2], or [1, 3].\n"
+                    "2. Citation numbers must correspond exactly to the SOURCE NUMBER "
+                    "assigned to each uploaded PDF.\n"
+                    "3. Do not cite sources by PDF filename.\n"
+                    "4. Do not invent citation numbers or references.\n"
+                    "5. Use the same citation number consistently throughout the text.\n\n"
+
+                    "Separate evidence reported by individual studies from "
+                    "cross-study interpretation. Identify disagreements, "
+                    "limitations, and research gaps."
+                )
+            },
                 {
                 "role": "user",
                 "content": (
@@ -2494,7 +2733,10 @@ async def synthesize_pdf_literature_review(request: dict):
                         "rather than producing a sequence of short individual summaries. "
                         "Distinguish direct experimental evidence from interpretation. "
                         "Do not invent findings, citations, authors or bibliographic details. "
-                        "Cite sources using the supplied source numbers."
+                        "Cite every study-specific finding using numbered in-text "
+                        "citations in square brackets, e.g. [1], [2], or [1, 3]. "
+                        "Numbers must correspond exactly to the supplied SOURCE NUMBER. "
+                        "Never invent citation numbers."
                     )
                 },
                 {
@@ -2881,7 +3123,96 @@ async def wos_import_review(
             model=model,
             messages=[
                 {"role": "system", "content": "You are a careful scientific literature reviewer. Use only the supplied bibliographic records and abstracts. Do not infer full-text methods or results that are not present. Cite sources by record number and title. Clearly state when abstracts are unavailable."},
-                {"role": "user", "content": f"Research question: {question}\n\nPrepare a structured literature overview from these Web of Science export records. Include: scope of retrieved records; thematic synthesis of available abstracts; areas of convergence and disagreement supported by abstracts; limitations of metadata-only analysis; research gaps and conclusions. Cite numbered records and DOI when available. Do not claim that this is an exhaustive systematic review.\n\nRECORDS:\n" + "\n\n".join(evidence)}
+                {
+                "role": "user",
+                "content": (
+                    f"Research question: {question}\n\n"
+
+                    "Prepare a comprehensive, structured literature overview "
+                    "based exclusively on the supplied Web of Science records "
+                    "and abstracts.\n\n"
+
+                    "Use the following sections and requirements:\n\n"
+
+                    "PUBLICATION-YEAR DISTRIBUTION:\n"
+                    "- Report the publication-year range.\n"
+                    "- Present the number of records per year in a properly "
+                    "formatted Markdown table.\n"
+                    "- Use exactly three columns: Publication year, Number of records, "
+                    "and Record numbers.\n"
+                    "- The table must have a valid Markdown separator row.\n"
+                    "- List record numbers as comma-separated numbered citations, "
+                    "not as a continuous string.\n"
+                    "- Keep the table compact and readable.\n"
+                    "- Do not repeat the same year distribution in a second format.\n"
+                    "- If a year is missing, report those records separately.\n\n"
+                    "Use the following formatting example (with actual data "
+                    "from the supplied records):\n\n"
+
+                    "| Publication year | Number of records | Record numbers |\n"
+                    "|:---:|:---:|:---|\n"
+                    "| 2024 | 2 | [8], [17] |\n"
+                    "| 2025 | 13 | [1], [2], [3], ... |\n"
+                    "| 2026 | 8 | [6], [7], [13], ... |\n\n"
+                    "- Report the total number of records and records with abstracts.\n"
+                    "- Identify the publication-year range.\n"
+                    "- Calculate the number of records published in each year.\n"
+                    "- Present a chronological breakdown, for example:\n"
+                    "  2024: 2 records [8, 17]\n"
+                    "  2025: 13 records [1, 5, 9]\n"
+                    "- Include numbered citations for the records in each year.\n"
+                    "- Briefly describe the main research areas represented.\n\n"
+
+                    "2. Relevance to the research question\n"
+                    "- Evaluate how directly the retrieved records address "
+                    "the research question.\n"
+                    "- Identify the central biological or mechanistic concepts.\n"
+                    "- Distinguish direct evidence from indirect supporting evidence.\n"
+                    "- Identify records that are only peripherally related.\n"
+                    "- Support the assessment with numbered citations.\n\n"
+
+                    "3. Thematic synthesis of the available abstracts\n"
+                    "- Group records into meaningful scientific themes.\n"
+                    "- Summarize the principal findings within each theme.\n"
+                    "- Identify the most relevant experimental and review studies.\n"
+                    "- Support all study-specific statements with citations.\n\n"
+
+                    "4. Areas of convergence and disagreement\n"
+                    "- Identify findings that are consistent across studies.\n"
+                    "- Discuss conflicting or complementary observations.\n"
+                    "- Distinguish established observations from hypotheses.\n\n"
+
+                    "5. Limitations of the retrieved literature\n"
+                    "- Discuss limitations of the available abstracts and metadata.\n"
+                    "- Identify limitations in the coverage of the retrieved records.\n"
+                    "- Do not infer full-text methods or results.\n\n"
+
+                    "6. Research gaps and future directions\n"
+                    "- Identify questions that remain insufficiently investigated.\n"
+                    "- Suggest relevant directions for future research.\n\n"
+
+                    "7. Conclusions\n"
+                    "- Summarize the overall evidence in relation to the "
+                    "research question.\n"
+                    "- Indicate the strength and limitations of the available evidence.\n\n"
+
+                    "CITATION REQUIREMENTS:\n"
+                    "- Use numbered citations in square brackets, e.g. [1], [2], [1, 3].\n"
+                    "- Numbers must correspond exactly to the supplied record numbers.\n"
+                    "- Never invent citation numbers or bibliographic information.\n"
+                    "- Use citations consistently throughout all sections.\n\n"
+
+                    "IMPORTANT:\n"
+                    "- Calculate year distributions from the supplied records, "
+                    "not by estimation.\n"
+                    "- If a publication year is missing, report it separately.\n"
+                    "- Do not claim that this is an exhaustive systematic review.\n"
+                    "- The overview is based on bibliographic metadata and abstracts "
+                    "only; full-text access is not assumed.\n\n"
+
+                    "RECORDS:\n" + "\n\n".join(evidence)
+                )
+            }
             ],
         )
         return {"question": question, "overview": response.choices[0].message.content or "No overview returned.", "records": records, "recordCount": len(records), "abstractCount": len(records_with_abstracts), "sourceType": "wos_export_metadata_abstracts", "model": model, "note": "This overview is based only on fields present in the imported export. Full-text access is not assumed."}

@@ -11,7 +11,7 @@ import os
 
 from difflib import SequenceMatcher
 from dotenv import load_dotenv
-from openai import OpenAI
+from openai import OpenAI, APIConnectionError
 from mcp import ClientSession
 from mcp.client.streamable_http import streamable_http_client
 
@@ -20,7 +20,8 @@ if hasattr(sys.stdout, "reconfigure"):
 
 if hasattr(sys.stderr, "reconfigure"):
     sys.stderr.reconfigure(encoding="utf-8")
-    
+
+
 
 # --------------------------------------------------
 # CONFIGURATION
@@ -185,12 +186,29 @@ def search_pubmed(
             "sort": "relevance"
         }
 
-        response = requests.get(
-            search_url,
-            params=search_params
-        )
-        
-        response.raise_for_status()
+        try:
+
+            response = requests.get(
+                search_url,
+                params=search_params,
+                timeout=20
+            )
+
+            response.raise_for_status()
+
+        except requests.exceptions.Timeout as error:
+
+            raise RuntimeError(
+                "PubMed did not respond within the allowed time. "
+                "Please try again later."
+            ) from error
+
+        except requests.exceptions.ConnectionError as error:
+
+            raise RuntimeError(
+                "The application could not connect to PubMed. "
+                "Please check your internet connection and try again."
+            ) from error
         
         search_data = response.json()
 
@@ -274,12 +292,30 @@ def search_pubmed(
         "retmode": "json"
     }
 
-    response = requests.get(
-        summary_url,
-        params=summary_params
-    )
+    try:
 
-    response.raise_for_status()
+        response = requests.get(
+            summary_url,
+            params=summary_params,
+            timeout=20
+        )
+
+        response.raise_for_status()
+
+    except requests.exceptions.Timeout as error:
+
+        raise RuntimeError(
+            "PubMed did not respond while retrieving publication metadata. "
+            "Please try again later."
+        ) from error
+
+    except requests.exceptions.ConnectionError as error:
+
+        raise RuntimeError(
+            "The application lost its connection to PubMed "
+            "while retrieving publication metadata. "
+            "Please check your internet connection and try again."
+        ) from error
 
     summary_data = response.json()
 
@@ -784,6 +820,48 @@ def check_zotero_connection():
             "error": (
                 "Zotero is not running or cannot be reached. "
                 "Please start Zotero and try again."
+            )
+        }
+        
+        
+# --------------------------------------------------
+# CHECKING IF BEAVER MCP IS AVAILABLE
+# --------------------------------------------------
+async def check_beaver_connection():
+
+    try:
+
+        async with streamable_http_client(BEAVER_URL) as (
+            read_stream,
+            write_stream
+        ):
+
+            async with ClientSession(
+                read_stream,
+                write_stream
+            ) as session:
+
+                await session.initialize()
+
+        print("Beaver MCP connection successful.")
+
+        return {
+            "available": True,
+            "error": None
+        }
+
+    except Exception as error:
+
+        print(
+            f"Beaver MCP connection error: {error}"
+        )
+
+        return {
+            "available": False,
+            "error": (
+                "The Beaver integration for Zotero is not available. "
+                "Please make sure Zotero is running and the Beaver "
+                "integration is enabled, then try again."
             )
         }
 
@@ -1427,6 +1505,15 @@ async def find_requested_papers_in_zotero(
         raise RuntimeError(
             zotero_status["error"]
         )
+        
+        
+    beaver_status = await check_beaver_connection()
+
+    if not beaver_status["available"]:
+        raise RuntimeError(
+            f"Beaver: {beaver_status['error']}"
+        )
+        
 
     matched_papers = []
     unmatched_requests = []
@@ -1706,6 +1793,49 @@ async def find_requested_papers_in_zotero(
         # ------------------------------------------
 
         if best_match:
+            
+            # ------------------------------------------
+            # ENRICH MISSING IDENTIFIERS FROM PUBMED
+            # ------------------------------------------
+
+            print()
+            print(
+                "ENRICHING ZOTERO PAPER FROM PUBMED"
+            )
+
+            print(
+                f"  DOI before enrichment: "
+                f"{best_match.get('doi', '')}"
+            )
+
+            print(
+                f"  PMID before enrichment: "
+                f"{best_match.get('pmid', '')}"
+            )
+
+            try:
+
+                best_match = await asyncio.to_thread(
+                    enrich_zotero_paper_from_pubmed,
+                    best_match
+                )
+
+                print(
+                    f"  DOI after enrichment: "
+                    f"{best_match.get('doi', '')}"
+                )
+
+                print(
+                    f"  PMID after enrichment: "
+                    f"{best_match.get('pmid', '')}"
+                )
+
+            except Exception as error:
+
+                print(
+                    f"  ⚠ PubMed enrichment failed: "
+                    f"{error}"
+                )
 
             print()
             print(
@@ -3641,7 +3771,8 @@ def normalize_title(title):
 # ------------------------------------------
 # ZOTERO PAPERS ENRICHMENT
 # ------------------------------------------
-def enrich_zotero_paper_from_pubmed(paper):    
+def enrich_zotero_paper_from_pubmed(paper):
+        
     # ------------------------------------------
     # EXTRACT IDENTIFIERS FROM ZOTERO
     # ------------------------------------------
@@ -4174,6 +4305,7 @@ def enrich_zotero_paper_from_pubmed(paper):
     # ------------------------------------------
     # RETRIEVE MISSING IDENTIFIERS FROM PUBMED
     # ------------------------------------------
+       
     return enrich_identifiers_from_pubmed(
         paper
     )
@@ -5599,6 +5731,31 @@ ANALYSES FOR PAPERS THAT MUST BE ADDED:
                 reference_text += f". DOI: {paper['doi']}"
             if paper.get("pmid"):
                 reference_text += f". PMID: {paper['pmid']}"
+        
+        # --------------------------------------------------
+        # RESTORE DOI AND PMID FROM ORIGINAL PAPER METADATA
+        # --------------------------------------------------
+
+        doi = str(paper.get("doi") or "").strip()
+        pmid = str(paper.get("pmid") or "").strip()
+
+        # Add DOI if it is available in the original metadata
+        # but missing from the generated reference.
+        if doi and doi.lower() not in reference_text.lower():
+
+            reference_text = (
+                reference_text.rstrip(" .;")
+                + f". DOI: {doi}"
+            )
+
+        # Add PMID if it is available in the original metadata
+        # but missing from the generated reference.
+        if pmid and pmid.lower() not in reference_text.lower():
+
+            reference_text = (
+                reference_text.rstrip(" .;")
+                + f". PMID: {pmid}"
+            )
 
         complete_references.append(
             {
@@ -6625,18 +6782,67 @@ and the final References section should contain:
 [2] Author B...
 [3] Author C...
 
-Do not expose the original source reference numbers
-in the final proposal.
+REFERENCE COVERAGE AND HANDLING
+==================================================
 
-Do not cite references that are not used in the proposal.
+The supplied source material may contain a substantial
+bibliography. Use it as a broad evidence base for the
+proposal.
 
-Do not invent references.
+REFERENCE SELECTION:
 
-Use the same new reference number every time the same
-source is cited.
+1. Carefully evaluate all supplied references before
+   drafting the proposal.
 
-The final "references" array must contain only references
-actually used in the proposal.
+2. Identify all publications that are scientifically
+   relevant to the research question, hypothesis,
+   rationale, mechanisms, experimental approaches,
+   and proposed research aims.
+
+3. Do not restrict the proposal to only a small number
+   of references when additional relevant publications
+   provide important supporting evidence.
+
+4. Aim for broad and balanced coverage of the relevant
+   literature.
+
+5. Include both foundational studies and recent
+   publications where appropriate.
+
+6. Prefer primary experimental studies when supporting
+   specific experimental findings, while using reviews
+   for broader scientific context.
+
+7. Distribute references throughout the proposal.
+   Avoid relying repeatedly on the same few publications
+   when other relevant sources are available.
+
+8. Do not cite irrelevant publications merely to increase
+   the reference count.
+
+CITATION NUMBERING:
+
+- Use a new sequential numbering system starting with [1].
+- The numbering must correspond exactly between
+  in-text citations and the final reference list.
+- Use the same number whenever the same publication
+  is cited again.
+- Do not expose the original source reference numbers.
+- Do not invent references or bibliographic information.
+
+FINAL REFERENCE LIST:
+
+Include every publication actually cited in the proposal.
+Do not omit relevant publications that have been used
+to support statements in the proposal.
+Do not include publications that are never cited.
+
+Before returning the proposal, verify that:
+- every in-text citation has a corresponding reference;
+- every listed reference is cited in the text;
+- the reference numbering is sequential;
+- the reference selection provides balanced coverage
+  of the supplied relevant literature.
 
 ==================================================
 SOURCE-BASED REASONING
@@ -8044,6 +8250,7 @@ async def main(
                 total=total
             )
 
+    try:
 
         zotero_papers = await search_beaver(
             query_analysis["search_queries"],
@@ -8051,6 +8258,15 @@ async def main(
             max_total=max_total,
             progress_callback=zotero_progress_callback
         )
+
+    except Exception as error:
+
+        raise RuntimeError(
+            "Beaver MCP is unavailable or failed to initialize. "
+            "Please make sure Zotero is running and the Beaver "
+            "integration is enabled, then try again."
+        ) from error            
+        
 
         # ----------------------------------------------
         # ENRICH ZOTERO PAPERS WITH PUBMED METADATA
@@ -8081,6 +8297,7 @@ async def main(
                     total=total_papers
                 )
 
+
                 for current, (
                     paper_id,
                     paper
@@ -8088,7 +8305,8 @@ async def main(
                     list(zotero_papers.items()),
                     start=1
                 ):
-
+                    
+                    
                     try:
 
                         zotero_papers[paper_id] = (
@@ -8141,7 +8359,7 @@ async def main(
     # NORMALIZE ZOTERO PAPER METADATA
     # ----------------------------------------------
     if isinstance(zotero_papers, dict):
-
+        
         zotero_papers = {
             paper_id: normalize_zotero_paper(paper)
             for paper_id, paper in zotero_papers.items()

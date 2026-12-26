@@ -1,6 +1,7 @@
 import { useState, useEffect } from "react";
 import { Document, Packer, Paragraph, HeadingLevel, TextRun, AlignmentType, ExternalHyperlink } from "docx";
 import ReactMarkdown from "react-markdown";
+import remarkGfm from "remark-gfm";
 import ScientificResearchAgentHelp from "./ScientificResearchAgentHelp";
 
 // Shared typography for all DOCX exports so modules use the same base fonts and spacing.
@@ -773,32 +774,135 @@ function linkifyWosCitations(markdown, records = []) {
 
 function getPdfBibliographicDetails(article) {
     const summary = String(article?.summary || article?.analysis || "");
-    const filename = String(article?.filename || article?.name || "");
-    const field = (name) => {
-        const match = summary.match(new RegExp(`^\\s*(?:[-*]\\s*)?(?:\\*\\*)?${name}(?:\\*\\*)?\\s*:\\s*(.+?)\\s*$`, "im"));
-        return match ? match[1].trim().replace(/^\*+|\*+$/g, "") : "";
-    };
-    const first = (...values) => values.map(value => String(value || "").trim()).find(Boolean) || "";
-    const authors = first(article?.authors, field("Authors"), field("Author")).replace(/\s*;\s*/g, ", ");
-    const yearText = first(article?.year, field("Year"), summary.match(/\b(?:19|20)\d{2}\b/)?.[0]);
-    const year = yearText.match(/\b(?:19|20)\d{2}\b/)?.[0] || "";
-    const title = first(article?.title, field("Title"), field("Article title"));
-    const journal = first(article?.journal, field("Journal"), field("Source title"));
-    let doi = first(article?.doi, field("DOI"), summary.match(/\b10\.\d{4,9}\/[\-._;()/:A-Z0-9]+/i)?.[0]);
-    doi = doi.replace(/^https?:\/\/(?:dx\.)?doi\.org\//i, "").replace(/^doi:\s*/i, "").replace(/[\s.,;]+$/g, "");
-    const rawUrl = first(article?.url, field("URL"), field("Link"));
-    const url = doi ? `https://doi.org/${doi}` : (/^https?:\/\//i.test(rawUrl) ? rawUrl.replace(/[.,;]+$/, "") : "");
 
-    // Prefer a reference reconstructed from metadata; model-generated reference strings
-    // can omit the title and contain only a year and DOI.
+    const field = (name) => {
+        const match = summary.match(
+            new RegExp(
+                `^\\s*(?:[-*]\\s*)?(?:\\*\\*)?${name}(?:\\*\\*)?\\s*:\\s*(.+?)\\s*$`,
+                "im"
+            )
+        );
+
+        return match
+            ? match[1].trim().replace(/^\*+|\*+$/g, "")
+            : "";
+    };
+
+    const first = (...values) =>
+        values
+            .map(value => String(value || "").trim())
+            .find(Boolean) || "";
+
+    const authors = first(
+        article?.authors,
+        field("Authors"),
+        field("Author")
+    ).replace(/\s*;\s*/g, ", ");
+
+    const yearText = first(
+        article?.year,
+        field("Year")
+    );
+
+    const year =
+        yearText.match(/\b(?:19|20)\d{2}\b/)?.[0] || "";
+
+    const title = first(
+        article?.title,
+        field("Title"),
+        field("Article title")
+    );
+
+    const journal = first(
+        article?.journal,
+        field("Journal"),
+        field("Source title")
+    );
+
+    const volume = first(
+        article?.volume,
+        field("Volume")
+    );
+
+    const issue = first(
+        article?.issue,
+        field("Issue")
+    );
+
+    const pages = first(
+        article?.pages,
+        field("Pages"),
+        field("Page range")
+    );
+
+    let doi = first(
+        article?.doi,
+        field("DOI"),
+        summary.match(/\b10\.\d{4,9}\/[\-._;()/:A-Z0-9]+/i)?.[0]
+    );
+
+    doi = doi
+        .replace(/^https?:\/\/(?:dx\.)?doi\.org\//i, "")
+        .replace(/^doi:\s*/i, "")
+        .replace(/[\s.,;]+$/g, "");
+
+    const rawUrl = first(
+        article?.url,
+        field("URL"),
+        field("Link")
+    );
+
+    const url = doi
+        ? `https://doi.org/${doi}`
+        : (
+            /^https?:\/\//i.test(rawUrl)
+                ? rawUrl.replace(/[.,;]+$/, "")
+                : ""
+        );
+
+    // Construct the reference from the available metadata.
     const parts = [];
-    if (authors) parts.push(authors);
-    if (year) parts.push(`(${year})`);
-    if (title) parts.push(title);
-    if (journal) parts.push(journal);
+
+    if (authors) parts.push(`${authors}.`);
+    if (year) parts.push(`(${year}).`);
+    if (title) parts.push(`${title}.`);
+
+    let journalPart = journal ? `${journal}` : "";
+
+    if (volume) {
+        journalPart += journalPart ? `, ${volume}` : volume;
+    }
+
+    if (issue) {
+        journalPart += `(${issue})`;
+    }
+
+    if (pages) {
+        journalPart += journalPart ? `, ${pages}` : pages;
+    }
+
+    if (journalPart) {
+        parts.push(`${journalPart}.`);
+    }
+
     const explicit = String(article?.reference || "").trim();
-    const reference = (title || authors || journal) ? parts.join(". ") : (explicit && explicit !== filename ? explicit : "");
-    return { authors, year, title, journal, doi, url, reference };
+
+    const reference = parts.length
+        ? parts.join(" ")
+        : explicit;
+
+    return {
+        authors,
+        year,
+        title,
+        journal,
+        volume,
+        issue,
+        pages,
+        doi,
+        url,
+        reference
+    };
 }
 
 function cleanPdfReferenceText(value) {
@@ -1687,8 +1791,20 @@ function App() {
 
             if (!response.ok) {
 
+                let errorPayload = null;
+
+                try {
+                    errorPayload = await response.json();
+                }
+                catch {
+                    // Response was not valid JSON.
+                }
+
                 throw new Error(
-                    `Analysis failed: ${response.status}`
+                    getApiErrorMessage(
+                        errorPayload,
+                        `The analysis could not be started (HTTP ${response.status}). Please try again.`
+                    )
                 );
             }
 
@@ -1741,8 +1857,20 @@ function App() {
 
                 if (!progressResponse.ok) {
 
+                    let errorPayload = null;
+
+                    try {
+                        errorPayload = await progressResponse.json();
+                    }
+                    catch {
+                        // Response was not valid JSON.
+                    }
+
                     throw new Error(
-                        `Could not retrieve analysis progress: ${progressResponse.status}`
+                        getApiErrorMessage(
+                            errorPayload,
+                            `Could not retrieve analysis progress (HTTP ${progressResponse.status}). Please try again.`
+                        )
                     );
                 }
 
@@ -1911,13 +2039,20 @@ function App() {
 
             if (!response.ok) {
 
-                const errorText =
-                    await response.text();
+                let errorPayload = null;
+
+                try {
+                    errorPayload = await response.json();
+                }
+                catch {
+                    // Response was not valid JSON.
+                }
 
                 throw new Error(
-                    `Research summary failed: ` +
-                    `${response.status} ` +
-                    `${errorText}`
+                    getApiErrorMessage(
+                        errorPayload,
+                        `The research summary could not be started (HTTP ${response.status}). Please try again.`
+                    )
                 );
             }
 
@@ -1969,9 +2104,20 @@ function App() {
 
                 if (!progressResponse.ok) {
 
+                    let errorPayload = null;
+
+                    try {
+                        errorPayload = await progressResponse.json();
+                    }
+                    catch {
+                        // Response was not valid JSON.
+                    }
+
                     throw new Error(
-                        `Could not retrieve research summary progress: ` +
-                        `${progressResponse.status}`
+                        getApiErrorMessage(
+                            errorPayload,
+                            `Could not retrieve research summary progress (HTTP ${progressResponse.status}). Please try again.`
+                        )
                     );
                 }
 
@@ -1994,6 +2140,10 @@ function App() {
                 if (progress.error) {
 
                     setResearchSummaryError(
+                        progress.error
+                    );
+
+                    setError(
                         progress.error
                     );
 
@@ -2126,10 +2276,13 @@ function App() {
                 error
             );
 
-            setError(
+            const message =
                 error.message ||
-                "An error occurred while generating the research summary."
-            );
+                "An error occurred while generating the research summary.";
+
+            setResearchSummaryError(message);
+
+            setError(message);
         }
 
         finally {
@@ -2235,7 +2388,7 @@ function App() {
 
         setGrantProposalProgress({
             stage: "starting",
-            message: "Starting grant proposal generation...",
+            message: "Starting grant writing support...",
             percent: 0,
             completed: false,
             error: null,
@@ -2283,37 +2436,27 @@ function App() {
                 }
             );
 
-            const text =
-                await response.text();
 
             if (!response.ok) {
 
-                let message =
-                    "Grant proposal generation failed.";
+                let errorPayload = null;
 
                 try {
-
-                    const errorData =
-                        JSON.parse(text);
-
-                    message =
-                        errorData.detail ||
-                        errorData.message ||
-                        message;
-
+                    errorPayload = await response.json();
                 }
                 catch {
-
-                    if (text) {
-                        message = text;
-                    }
+                    // Response was not valid JSON.
                 }
 
-                throw new Error(message);
+                throw new Error(
+                    getApiErrorMessage(
+                        errorPayload,
+                        `Grant proposal generation could not be started (HTTP ${response.status}). Please try again.`
+                    )
+                );
             }
-
             const data =
-                JSON.parse(text);
+                await response.json();
 
             if (!data.jobId) {
 
@@ -2342,37 +2485,28 @@ function App() {
                         `/api/Research/grant-proposal/progress/${jobId}`
                     );
 
-                const progressText =
-                    await progressResponse.text();
 
                 if (!progressResponse.ok) {
 
-                    let message =
-                        "Could not retrieve grant proposal progress.";
+                    let errorPayload = null;
 
                     try {
-
-                        const errorData =
-                            JSON.parse(progressText);
-
-                        message =
-                            errorData.detail ||
-                            errorData.message ||
-                            message;
-
+                        errorPayload = await progressResponse.json();
                     }
                     catch {
-
-                        if (progressText) {
-                            message = progressText;
-                        }
+                        // Response was not valid JSON.
                     }
 
-                    throw new Error(message);
+                    throw new Error(
+                        getApiErrorMessage(
+                            errorPayload,
+                            `Could not retrieve grant proposal progress (HTTP ${progressResponse.status}). Please try again.`
+                        )
+                    );
                 }
 
                 const progress =
-                    JSON.parse(progressText);
+                    await progressResponse.json();
 
                 // ------------------------------------------
                 // UPDATE PROGRESS UI
@@ -2384,7 +2518,7 @@ function App() {
 
                     message:
                         progress.message ||
-                        "Generating grant proposal...",
+                        "Generating grant text...",
 
                     percent:
                         progress.percent ?? 0,
@@ -2470,7 +2604,7 @@ function App() {
 
                                 title:
                                     completedProposal?.title ||
-                                    "Grant Proposal",
+                                    "Grant Writing Support",
 
                                 hypothesis:
                                     grantHypothesis.trim(),
@@ -2553,13 +2687,13 @@ function App() {
         catch (error) {
 
             console.error(
-                "Grant proposal generation error:",
+                "Grant writing support generation error:",
                 error
             );
 
             setGrantError(
                 error.message ||
-                "An error occurred while generating the grant proposal."
+                "An error occurred while generating the grant text."
             );
 
             setGrantProposalProgress(
@@ -2568,7 +2702,7 @@ function App() {
                     completed: true,
                     error:
                         error.message ||
-                        "Grant proposal generation failed."
+                        "Grant text generation failed."
                 })
             );
         }
@@ -3305,8 +3439,20 @@ function App() {
 
                 if (!progressResponse.ok) {
 
+                    let errorPayload = null;
+
+                    try {
+                        errorPayload = await progressResponse.json();
+                    }
+                    catch {
+                        // Response was not valid JSON.
+                    }
+
                     throw new Error(
-                        `Could not retrieve re-analysis progress: ${progressResponse.status}`
+                        getApiErrorMessage(
+                            errorPayload,
+                            `Could not retrieve re-analysis progress (HTTP ${progressResponse.status}). Please try again.`
+                        )
                     );
                 }
 
@@ -4163,9 +4309,17 @@ function App() {
         return (
             <div className="research-summary-result">
                 <div className="result-header">
-                    <div className="research-summary-title-row">
+                    <div
+                        className="research-summary-title-row"
+                        style={{
+                            display: "flex",
+                            flexDirection: "column",
+                            alignItems: "flex-start",
+                            gap: "10px"
+                        }}
+                    >
 
-                        <h2>
+                        <h2 style={{ margin: 0 }}>
                             {summary.title ||
                                 "Scientific Research Summary"}
                         </h2>
@@ -4173,9 +4327,14 @@ function App() {
                         <button
                             type="button"
                             className="app-button app-button-export"
-                            onClick={
-                                exportResearchSummaryDocx
-                            }
+                            onClick={exportResearchSummaryDocx}
+                            style={{
+                                width: "fit-content",
+                                minWidth: "auto",
+                                padding: "6px 12px",
+                                fontSize: "12px",
+                                lineHeight: "1.3"
+                            }}
                         >
                             Export to DOCX
                         </button>
@@ -4399,7 +4558,7 @@ function App() {
                 return "Web of Science Literature Review";
 
             case "grant":
-                return "Grant Proposal";
+                return "Grant Writing Support";
 
             default:
                 return analysis.analysisMode || "Unknown";
@@ -7656,7 +7815,7 @@ ${referencesText}
                                 </option>
 
                                 <option value="grant">
-                                    Grant proposal
+                                    Grant Writing Support
                                 </option>
 
                             </select>
@@ -7685,7 +7844,7 @@ ${referencesText}
 
                                 {analysisMode === "grant" && (
                                     <>
-                                        Develops a structured research grant proposal from a central
+                                        Supports the development of a structured research grant application from a central
                                         hypothesis and supporting scientific material.
                                     </>
                                 )}
@@ -7791,7 +7950,7 @@ ${referencesText}
                                                 <div className="history-main">
                                                     <h3>
                                                         {analysis.isReanalysis
-                                                            ? "Re-analysis"
+                                                            ? `Re-analysis: ${getAnalysisTypeLabel(analysis)}`
                                                             : analysis.recordType === "pdf-literature-review" || analysis.analysisMode === "pdf" || analysis.analysisMode === "pdf-literature-review"
                                                                 ? "Local PDF Literature Review"
                                                                 : analysis.recordType === "wos-literature-review" || analysis.analysisMode === "wos" || analysis.analysisMode === "wos-literature-review"
@@ -7832,10 +7991,9 @@ ${referencesText}
                                                             })}
                                                         </span>
 
-                                                        <span>
+                                                        <span className={analysis.isReanalysis ? "history-status" : ""}>
                                                             Status:
                                                             {" "}
-
                                                             {analysis.status}
                                                         </span>
                                                     </div>
@@ -8561,7 +8719,40 @@ ${referencesText}
                                             />
 
                                         </div>
+                                    </div>
 
+                                    {/* SEARCH SOURCE INFORMATION */}
+                                    <div className="search-source-info">
+                                        <i className="bi bi-info-circle-fill"></i>
+
+                                        <div>
+                                            {searchSource === "zotero" && (
+                                                <>
+                                                    <strong>Zotero:</strong>{" "}
+                                                    Available PDF full texts are retrieved and analyzed.
+                                                    Papers without readable PDF attachments are excluded.
+                                                </>
+                                            )}
+
+                                            {searchSource === "pubmed" && (
+                                                <>
+                                                    <strong>PubMed:</strong>{" "}
+                                                    Analysis is based on abstracts and bibliographic
+                                                    metadata, not full-text articles.
+                                                </>
+                                            )}
+
+                                            {searchSource === "both" && (
+                                                <>
+                                                    <strong>Zotero + PubMed:</strong>{" "}
+                                                    Available Zotero PDF full texts are retrieved and
+                                                    analyzed; PubMed contributes abstracts and
+                                                    bibliographic metadata.
+                                                    Zotero papers without readable PDF attachments
+                                                    are excluded.
+                                                </>
+                                            )}
+                                        </div>
                                     </div>
 
                                 </section>
@@ -8592,6 +8783,39 @@ ${referencesText}
                             .task-browse-button:hover { background: #dce7f6; }
                             .task-browse-button.is-disabled { cursor: not-allowed; opacity: .6; }
                             @media (max-width: 640px) { .task-module-card { padding: 20px !important; } .task-login-row button { width: 100%; } }
+                            .search-source-info {
+                                display: flex;
+                                align-items: center;
+                                gap: 12px;
+
+                                margin-top: 16px;
+                                padding: 12px 15px;
+
+                                background: #edf5fd;
+                                border: 1px solid #d5e6f7;
+                                border-radius: 8px;
+
+                                color: #315777;
+                                font-size: 13px;
+                                line-height: 1.55;
+                            }
+
+                            .search-source-info i {
+                                display: flex;
+                                align-items: center;
+                                justify-content: center;
+
+                                width: 24px;
+                                min-width: 24px;
+
+                                color: #3478b8;
+                                font-size: 18px;
+                            }
+
+                            .search-source-info strong {
+                                color: #214e75;
+                                font-weight: 600;
+                            }
                         `}</style>
 
                         {/* Additional research task forms */}
@@ -8698,10 +8922,54 @@ ${referencesText}
                                                 const filename = a.filename || `Source PDF ${i + 1}`;
                                                 const fullReference = details.reference || filename;
                                                 return <li id={`pdf-reference-${i + 1}`} key={`${filename}-${i}`} style={{ scrollMarginTop: 24, marginBottom: 14, padding: "12px 14px", border: "1px solid #dbe3ee", borderRadius: 8, background: "#f8fafc", lineHeight: 1.5 }}>
-                                                    <div style={{ color: "#172033", fontWeight: 500 }}>{fullReference}</div>
-                                                    {details.url && <div style={{ marginTop: 5 }}><a href={details.url} target="_blank" rel="noopener noreferrer" style={{ color: "#075fc7", textDecoration: "underline", overflowWrap: "anywhere" }}>{details.doi ? `https://doi.org/${details.doi}` : details.url}</a></div>}
-                                                    <div style={{ color: "#536277", fontSize: 13, marginTop: 6, overflowWrap: "anywhere" }}><span style={{ fontWeight: 600 }}>Source PDF:</span> {filename}{a.pages ? ` (${a.pages} pages)` : ""}</div>
-                                                    {a.warning ? <div style={{ color: "#92400e", fontSize: 13, marginTop: 4 }}>{a.warning}</div> : null}
+                                                    <div style={{
+                                                        color: "#172033",
+                                                        fontWeight: 500,
+                                                        lineHeight: 1.6
+                                                    }}>
+                                                        {fullReference}
+                                                    </div>
+
+                                                    {details.url && (
+                                                        <div style={{ marginTop: 5 }}>
+                                                            <a
+                                                                href={details.url}
+                                                                target="_blank"
+                                                                rel="noopener noreferrer"
+                                                                style={{
+                                                                    color: "#075fc7",
+                                                                    textDecoration: "underline",
+                                                                    overflowWrap: "anywhere"
+                                                                }}
+                                                            >
+                                                                {details.doi
+                                                                    ? `https://doi.org/${details.doi}`
+                                                                    : details.url}
+                                                            </a>
+                                                        </div>
+                                                    )}
+
+                                                    <div style={{
+                                                        color: "#64748b",
+                                                        fontSize: 13,
+                                                        marginTop: 8,
+                                                        paddingTop: 6,
+                                                        borderTop: "1px solid #e2e8f0",
+                                                        overflowWrap: "anywhere"
+                                                    }}>
+                                                        <strong>Source PDF:</strong> {filename}
+                                                        {a.pages ? ` (${a.pages} pages)` : ""}
+                                                    </div>
+
+                                                    {a.warning && (
+                                                        <div style={{
+                                                            color: "#92400e",
+                                                            fontSize: 13,
+                                                            marginTop: 4
+                                                        }}>
+                                                            {a.warning}
+                                                        </div>
+                                                    )}
                                                 </li>;
                                             })}
                                         </ol>
@@ -8743,7 +9011,14 @@ ${referencesText}
                                     <h3>Literature overview</h3>
                                     <p>Records imported: {wosResult.recordCount}; records with abstracts: {wosResult.abstractCount}.</p>
                                     <p>{wosResult.note}</p>
-                                    <ReactMarkdown>{linkifyWosCitations(wosResult.overview || "No overview was returned.", wosResult.records || [])}</ReactMarkdown>
+                                    <ReactMarkdown
+                                        remarkPlugins={[remarkGfm]}
+                                    >
+                                        {linkifyWosCitations(
+                                            wosResult.overview || "No overview was returned.",
+                                            wosResult.records || []
+                                        )}
+                                    </ReactMarkdown>
                                     {wosResult.records?.length > 0 && <><h3 id="wos-references">References</h3><ol>{wosResult.records.map((r, i) => <li id={`wos-reference-${i + 1}`} key={`${r.doi || r.title}-${i}`} style={{ marginBottom: 8 }}><span>{[r.authors, r.year ? `(${r.year})` : "", r.title, r.journal].filter(Boolean).join(". ")}</span>{r.doi ? <>. <a href={`https://doi.org/${normalizeDoi(r.doi)}`} target="_blank" rel="noreferrer">https://doi.org/{normalizeDoi(r.doi)}</a></> : r.url ? <>. <a href={r.url} target="_blank" rel="noreferrer">{r.url}</a></> : "."}</li>)}</ol></>}
                                     <button type="button" onClick={() => downloadOverviewDocx(`wos-literature-overview-${new Date().toISOString().slice(0, 10)}.docx`, wosResult.overview, "Web of Science Literature Review", [`Research question: ${wosQuestion.trim()}`, `Records imported: ${wosResult.recordCount ?? 0}`, `Records with abstracts: ${wosResult.abstractCount ?? 0}`], wosResult.records || [])}>Export overview to Word (.docx)</button>
                                 </div>}
@@ -8782,22 +9057,36 @@ ${referencesText}
                                             ? "Summarize Scientific Literature"
                                             : "Analyze Scientific Evidence"
                                     }
-
                                 </button>
-
                             )}
 
+                            {error && analysisMode !== "writing" && (
+                                <div
+                                    className="research-summary-error"
+                                    role="alert"
+                                    style={{ marginTop: "14px" }}
+                                >
+                                    <span className="research-summary-error-icon">
+                                        ⚠
+                                    </span>
+
+                                    <div className="research-summary-error-message">
+                                        {error}
+                                    </div>
+                                </div>
+                            )}
 
                             {/* SCIENTIFIC WRITING PROGRESS */}
 
                             {researchSummaryError && (
-                                <div className="research-summary-error">
+                                <div className="research-summary-error" role="alert">
                                     <span className="research-summary-error-icon">⚠</span>
 
                                     <div>
-                                        <strong>Zotero is not running</strong>
+                                        <strong>Research summary could not be completed</strong>
+
                                         <div className="research-summary-error-message">
-                                            Please start Zotero and try again.
+                                            {researchSummaryError}
                                         </div>
                                     </div>
                                 </div>
@@ -8993,7 +9282,7 @@ ${referencesText}
                                                         fontWeight: "600"
                                                     }}
                                                 >
-                                                    Grant Proposal Generator
+                                                    Grant Writing Support
                                                 </h2>
                                                 <p>
                                                     Transform your scientific background and central hypothesis
@@ -9282,7 +9571,7 @@ ${referencesText}
                                                             <i className="bi bi-stars" aria-hidden="true"></i>
                                                         </span>
 
-                                                        Generate Grant Proposal
+                                                        Generate Grant Text
                                                     </>
                                                 )}
 
@@ -10697,27 +10986,23 @@ ${referencesText}
                                                                             <div className="paper-metadata">
 
                                                                                 {paper.year && (
-
-                                                                                    <span>
-                                                                                        <i className="bi bi-calendar3" aria-hidden="true"></i> {paper.year}
+                                                                                    <span className="paper-metadata-item">
+                                                                                        <i className="bi bi-calendar3" aria-hidden="true"></i>
+                                                                                        {paper.year}
                                                                                     </span>
-
                                                                                 )}
 
                                                                                 {(paper.journal || paper.publication) && (
-
-                                                                                    <span>
-                                                                                        <i className="bi bi-book" aria-hidden="true"></i> {paper.journal || paper.publication}
+                                                                                    <span className="paper-metadata-item paper-metadata-journal">
+                                                                                        <i className="bi bi-book" aria-hidden="true"></i>
+                                                                                        {paper.journal || paper.publication}
                                                                                     </span>
-
                                                                                 )}
 
                                                                                 {paper.pmid && (
-
-                                                                                    <span>
+                                                                                    <span className="paper-metadata-item">
                                                                                         PMID: {paper.pmid}
                                                                                     </span>
-
                                                                                 )}
 
                                                                             </div>
@@ -11044,28 +11329,25 @@ ${referencesText}
                                                                             <div className="paper-metadata">
 
                                                                                 {paper.year && (
-
-                                                                                    <span>
+                                                                                    <span className="paper-metadata-item">
                                                                                         <i className="bi bi-calendar3" aria-hidden="true"></i>
                                                                                         {paper.year}
                                                                                     </span>
-
                                                                                 )}
 
                                                                                 {paper.journal && (
 
-                                                                                    <span>
-                                                                                        📖 {paper.journal}
+                                                                                    <span className="paper-metadata-item paper-metadata-journal">
+                                                                                        <i className="bi bi-book" aria-hidden="true"></i>
+                                                                                        {paper.journal}
                                                                                     </span>
 
                                                                                 )}
 
                                                                                 {paper.pmid && (
-
-                                                                                    <span>
+                                                                                    <span className="paper-metadata-item">
                                                                                         PMID: {paper.pmid}
                                                                                     </span>
-
                                                                                 )}
 
                                                                             </div>
@@ -11247,7 +11529,7 @@ ${referencesText}
                                             <div>
 
                                                 <h2>
-                                                    Grant Proposal
+                                                    Grant Writing Support
                                                 </h2>
 
                                                 <p>

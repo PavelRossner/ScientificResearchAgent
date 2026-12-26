@@ -171,7 +171,7 @@ function HelpModuleDecisionTree() {
 
 export default function ScientificResearchAgentHelp() {
 
-        const helpContent = `**Scientific Research Agent** is an AI-assisted application for scientific literature searching, evidence assessment, research synthesis, scientific writing, and grant proposal development.
+    const helpContent = `**Scientific Research Agent** is an AI-assisted application for scientific literature searching, evidence assessment, research synthesis, scientific writing, and grant proposal development.
 
 The application can search scientific literature using **PubMed and Zotero**, analyse and synthesize scientific publications, generate structured scientific text, and assist with the preparation of research proposals.
 
@@ -280,7 +280,7 @@ This provides a safety limit on the size of the literature set.
 
 ---
 
-# Evidence assessment
+# Module 1: Evidence assessment
 
 The **Evidence assessment** module helps organize and analyse scientific evidence related to a research question.
 
@@ -303,15 +303,67 @@ The module can help identify:
 
 The resulting assessment should be critically reviewed against the original publications. The results include paper selection controls for a later re-analysis and critical review.
 
+
 ## Re-analyze selected papers
 
-In an evidence assessment, use **Add paper** to search PubMed by title, PMID, DOI, or keywords and add a result to the next re-analysis. Use the paper controls to remove papers from re-analysis or from the next critical review. These are separate selections; check their counts in the **Re-analysis paper selection** panel, then choose **Re-analyze Evidence** and confirm the paper count.
+The **Re-analysis paper selection** panel allows you to control which publications will be included in the next evidence re-analysis and which of those publications will be considered in the next critical review.
 
-The analysis history lets you reopen a previous analysis before changing its selections. Available controls can depend on the analysis being viewed.
+These are two separate selection steps.
+
+### 1. Select papers for re-analysis
+
+The application initially includes publications that were automatically selected during the original evidence assessment.
+
+You can modify this selection using the following controls:
+
+- **Remove from re-analysis** excludes an automatically selected paper from the next re-analysis.
+- **Restore to re-analysis** restores a previously removed paper.
+- **Add to re-analysis** includes an additional retrieved paper that was not automatically selected.
+- **Remove** excludes a manually added paper from the next re-analysis.
+
+You can also use **Add paper** to search PubMed by title, PMID, DOI, or keywords and add another publication to the analysis.
+
+The application remembers manually added papers and removal decisions when the analysis is saved in Analysis History.
+
+### 2. Select papers for the next critical review
+
+The critical-review selection is independent of the initial automatic selection for re-analysis, but it is restricted to papers included in the next re-analysis.
+
+Use the following controls:
+
+- **Remove from review** excludes a paper that was used in the original critical review.
+- **Restore to review** makes a previously excluded paper eligible for the next critical review again.
+- **Add to review** explicitly includes an eligible paper that was not used in the original critical review.
+- **Remove from review** can also undo a previous manual addition.
+
+A paper must be included in the next re-analysis to be eligible for the next critical review. Therefore, removing a paper from re-analysis also prevents it from being included in the next critical review, regardless of its previous review selection.
+
+### 3. Understand the selection summary
+
+The selection panel displays two counts:
+
+- **Papers selected for re-analysis** – the total number of publications that will be processed again.
+- **Papers selected for the next critical review** – the number of eligible publications selected for the critical review.
+
+The breakdown into automatically selected, manually added, and manually removed papers helps you monitor changes to the original selection.
+
+### 4. Run the re-analysis
+
+After reviewing both selections:
+
+1. Check the number of papers selected for re-analysis.
+2. Check the number selected for the next critical review.
+3. Choose **Re-analyze Evidence**.
+4. Confirm the paper count when prompted.
+5. Wait for the new evidence assessment and critical review to be generated.
+
+The new analysis uses the selected publications and the current research question. The original analysis remains available in Analysis History.
+
+**Tip:** Removing a paper from the critical review does not necessarily remove it from re-analysis. If you want to exclude a publication from both stages, remove it from re-analysis. If you only want to exclude it from the critical review while retaining it for evidence processing, use **Remove from review** instead.
 
 ---
 
-# Literature summary
+# Module 2: Literature summary
 
 The **Literature summary** module creates an integrated summary of a collection of scientific publications.
 
@@ -367,7 +419,7 @@ The generated summary will be reorganized according to the requested structure.
 
 ---
 
-# Scientific writing
+# Module 3: Scientific writing
 
 The **Scientific writing** module assists with preparing structured scientific text from selected scientific information.
 
@@ -405,7 +457,7 @@ Clicking a DOI opens the corresponding DOI page in a new browser tab.
 
 ---
 
-# Local PDF Literature Review
+# Module 4: Local PDF Literature Review
 
 The **Local PDF Literature Review** module analyzes PDF articles stored on your computer and produces an integrated scientific literature overview. **Zotero is not required.**
 
@@ -442,7 +494,7 @@ Choose **Export overview to Word (.docx)** to save the overview and its referenc
 
 ---
 
-# Web of Science Literature Review
+# Module 5: Web of Science Literature Review
 
 The **Web of Science Literature Review** module creates a structured, abstract-based overview from records exported from Web of Science.
 
@@ -466,7 +518,7 @@ Review the overview and its numbered references, then choose **Export overview t
 
 ---
 
-# Grant Writing Support
+# Module 6: Grant Writing Support
 
 The **Grant Writing Support** module assists in developing a structured research proposal from a central hypothesis and scientific source material.
 
@@ -537,8 +589,6 @@ Use **Refresh** to reload the stored analysis history.
 Select a previous analysis to reopen its results. Available controls can depend on the type of analysis and the analysis being viewed.
 
 ---
-
-# Reviewing AI-Generated Results
 
 # Reviewing AI-Generated Results
 
@@ -678,50 +728,50 @@ Before submitting or publishing AI-assisted material:
 - make sure the final text accurately reflects your scientific conclusions.
 `;
 
-        return (
-            <section className="research-card help-card">
+    return (
+        <section className="research-card help-card">
 
-                <div className="help-header">
-                    <div className="section-icon">
-                        ?
-                    </div>
-
-                    <div>
-                        <h1 className="help-title">
-                            Scientific Research Agent
-                        </h1>
-
-                        <p className="help-subtitle">
-                            User Guide
-                        </p>
-                    </div>
+            <div className="help-header">
+                <div className="section-icon">
+                    ?
                 </div>
 
-                <div className="help-content">
+                <div>
+                    <h1 className="help-title">
+                        Scientific Research Agent
+                    </h1>
 
-                    <HelpModuleDecisionTree />
-
-                    <ReactMarkdown>
-                        {helpContent}
-                    </ReactMarkdown>
-
-                    <button
-                        type="button"
-                        className="help-back-to-top"
-                        onClick={() =>
-                            window.scrollTo({
-                                top: 0,
-                                behavior: "smooth"
-                            })
-                        }
-                        aria-label="Scroll to the top of the Help page"
-                        title="Back to top"
-                    >
-                        ↑ Top
-                    </button>
-
+                    <p className="help-subtitle">
+                        User Guide
+                    </p>
                 </div>
+            </div>
 
-            </section>
-        );
-    }
+            <div className="help-content">
+
+                <HelpModuleDecisionTree />
+
+                <ReactMarkdown>
+                    {helpContent}
+                </ReactMarkdown>
+
+                <button
+                    type="button"
+                    className="help-back-to-top"
+                    onClick={() =>
+                        window.scrollTo({
+                            top: 0,
+                            behavior: "smooth"
+                        })
+                    }
+                    aria-label="Scroll to the top of the Help page"
+                    title="Back to top"
+                >
+                    ↑ Top
+                </button>
+
+            </div>
+
+        </section>
+    );
+}
